@@ -78,7 +78,7 @@ export function DashboardLayout({
   const pageTitle = getPageTitle(location.pathname);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-950 dark:bg-slate-950 dark:text-white">
+    <div className="min-h-screen w-full bg-slate-50 text-slate-950 dark:bg-slate-950 dark:text-white">
       {sidebarOpen && (
         <button
           type="button"
@@ -223,7 +223,7 @@ export function DashboardLayout({
 
       <div
         className={[
-          'min-h-screen transition-[padding] duration-200',
+          'min-h-screen w-full min-w-0 transition-[padding] duration-200',
           sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-[260px]',
         ].join(' ')}
       >
@@ -286,7 +286,7 @@ export function DashboardLayout({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
+        <main className="w-full min-w-0 max-w-none px-4 py-6 sm:px-6 lg:px-8">
           {children ?? <Outlet />}
         </main>
       </div>

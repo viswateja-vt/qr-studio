@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react';
 import {
   Activity,
@@ -14,7 +15,6 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-import { DashboardLayout } from '../components/DashboardLayout';
 import { EmptyState } from '../components/EmptyState';
 import { supabase } from '../lib/supabase';
 
@@ -261,239 +261,219 @@ export function DashboardPage() {
   });
 
   return (
-    <DashboardLayout>
-      <div className="space-y-7">
-        <section className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-              Overview
-            </p>
+    <div className="w-full min-w-0 max-w-none space-y-7">
+      <section className="flex justify-end">
+        <Link
+          to="/create"
+          className="inline-flex w-fit items-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-700"
+        >
+          <Plus size={17} />
+          Create QR code
+        </Link>
+      </section>
 
-            <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950 dark:text-white sm:text-3xl">
-              Your QR workspace
-            </h1>
+      {error && (
+        <div className="rounded-xl bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">
+          {error}
+        </div>
+      )}
 
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-slate-400">
-              Create, manage and measure every QR campaign from one
-              place.
-            </p>
-          </div>
+      {!loading && !error && !hasData ? (
+        <EmptyState
+          title="Create your first QR code"
+          description="Build a beautiful QR code for a website, Wi-Fi network, contact card, event, payment, social profile and more."
+          actionLabel="Create QR code"
+          onAction={() => {
+            window.location.href = '/create';
+          }}
+        />
+      ) : (
+        <>
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              icon={QrCode}
+              label="Total QR codes"
+              value={loading ? '...' : totalQRs.toLocaleString()}
+              change="All time"
+            />
 
-          <Link
-            to="/create"
-            className="inline-flex w-fit items-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-700"
-          >
-            <Plus size={17} />
-            Create QR code
-          </Link>
-        </section>
+            <StatCard
+              icon={ScanLine}
+              label="Total scans"
+              value={loading ? '...' : totalScans.toLocaleString()}
+              change="All time"
+            />
 
-        {error && (
-          <div className="rounded-xl bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">
-            {error}
-          </div>
-        )}
+            <StatCard
+              icon={Users}
+              label="Unique devices"
+              value={loading ? '...' : uniqueDevices.toLocaleString()}
+              change="Recorded devices"
+            />
 
-        {!loading && !error && !hasData ? (
-          <EmptyState
-            title="Create your first QR code"
-            description="Build a beautiful QR code for a website, Wi-Fi network, contact card, event, payment, social profile and more."
-            actionLabel="Create QR code"
-            onAction={() => {
-              window.location.href = '/create';
-            }}
-          />
-        ) : (
-          <>
-            <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <StatCard
-                icon={QrCode}
-                label="Total QR codes"
-                value={loading ? '...' : totalQRs.toLocaleString()}
-                change="All time"
-              />
+            <StatCard
+              icon={TrendingUp}
+              label="Avg. scans per QR"
+              value={
+                loading
+                  ? '...'
+                  : totalQRs > 0
+                    ? (totalScans / totalQRs).toFixed(1)
+                    : '0'
+              }
+              change="All time"
+            />
+          </section>
 
-              <StatCard
-                icon={ScanLine}
-                label="Total scans"
-                value={loading ? '...' : totalScans.toLocaleString()}
-                change="All time"
-              />
-
-              <StatCard
-                icon={Users}
-                label="Unique devices"
-                value={loading ? '...' : uniqueDevices.toLocaleString()}
-                change="Recorded devices"
-              />
-
-              <StatCard
-                icon={TrendingUp}
-                label="Avg. scans per QR"
-                value={
-                  loading
-                    ? '...'
-                    : totalQRs > 0
-                      ? (totalScans / totalQRs).toFixed(1)
-                      : '0'
-                }
-                change="All time"
-              />
-            </section>
-
-            <section className="grid gap-5 xl:grid-cols-[1.4fr_0.6fr]">
-              <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-base font-bold text-slate-950 dark:text-white">
-                        Scan activity
-                      </h2>
-
-                      <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                        Last 18 days
-                      </span>
-                    </div>
-
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      Actual QR scans across your codes
-                    </p>
-                  </div>
-
-                  <Link
-                    to="/analytics"
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
-                  >
-                    View analytics
-                    <ArrowRight size={14} />
-                  </Link>
-                </div>
-
-                <div className="mt-8 flex h-64 items-end gap-2">
-                  {dailyScans.map((count, index) => (
-                    <div
-                      key={index}
-                      className="group relative flex h-full flex-1 items-end"
-                    >
-                      <div
-                        className="w-full rounded-t-lg bg-indigo-500/80 transition group-hover:bg-indigo-600"
-                        style={{
-                          height:
-                            count === 0
-                              ? '0%'
-                              : `${Math.max((count / maxDailyScan) * 100, 3)}%`,
-                        }}
-                      />
-
-                      <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-950 px-2 py-1 text-[10px] font-semibold text-white shadow-xl group-hover:block">
-                        {count.toLocaleString()} scans
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-4 flex justify-between text-[10px] font-medium text-slate-400">
-                  <span>{dateLabels[0] || ''}</span>
-                  <span>{dateLabels[4] || ''}</span>
-                  <span>{dateLabels[8] || ''}</span>
-                  <span>{dateLabels[13] || ''}</span>
-                  <span>{dateLabels[17] || ''}</span>
-                </div>
-              </div>
-
-              <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-                <div className="flex items-center justify-between">
-                  <div>
+          <section className="grid gap-5 xl:grid-cols-[1.4fr_0.6fr]">
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                <div>
+                  <div className="flex items-center gap-2">
                     <h2 className="text-base font-bold text-slate-950 dark:text-white">
-                      Quick insights
+                      Scan activity
                     </h2>
 
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      Calculated from recorded scans
-                    </p>
+                    <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                      Last 18 days
+                    </span>
                   </div>
 
-                  <Activity
-                    size={19}
-                    className="text-indigo-500"
-                  />
-                </div>
-
-                <div className="mt-6 space-y-5">
-                  <InsightRow
-                    icon={Eye}
-                    label="Most scanned"
-                    value={mostScannedName}
-                    detail={
-                      mostScannedCount > 0
-                        ? `${mostScannedCount.toLocaleString()} scans`
-                        : 'No recorded scans'
-                    }
-                  />
-
-                  <InsightRow
-                    icon={Clock3}
-                    label="Peak time"
-                    value={peakTime}
-                    detail="Based on recorded scan times"
-                  />
-
-                  <InsightRow
-                    icon={ExternalLink}
-                    label="Top destination"
-                    value={topDestinationDisplay}
-                    detail="Destination of your most scanned QR code"
-                  />
-
-                  <InsightRow
-                    icon={BarChart3}
-                    label="Growth"
-                    value={growth ?? 'Not enough data'}
-                    detail="Compared with previous 30 days"
-                  />
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Actual QR scans across your codes
+                  </p>
                 </div>
 
                 <Link
                   to="/analytics"
-                  className="mt-7 flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
                 >
-                  Explore full analytics
+                  View analytics
                   <ArrowRight size={14} />
                 </Link>
               </div>
-            </section>
 
-            <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 to-violet-700 p-6 text-white shadow-xl shadow-indigo-600/10 sm:p-8">
-              <div className="flex flex-col gap-7 lg:flex-row lg:items-center lg:justify-between">
-                <div className="max-w-2xl">
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-200">
-                    Build something new
-                  </p>
+              <div className="mt-8 flex h-64 items-end gap-2">
+                {dailyScans.map((count, index) => (
+                  <div
+                    key={index}
+                    className="group relative flex h-full flex-1 items-end"
+                  >
+                    <div
+                      className="w-full rounded-t-lg bg-indigo-500/80 transition group-hover:bg-indigo-600"
+                      style={{
+                        height:
+                          count === 0
+                            ? '0%'
+                            : `${Math.max((count / maxDailyScan) * 100, 3)}%`,
+                      }}
+                    />
 
-                  <h2 className="mt-2 text-2xl font-black tracking-tight">
-                    Turn any destination into a polished QR experience.
+                    <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-950 px-2 py-1 text-[10px] font-semibold text-white shadow-xl group-hover:block">
+                      {count.toLocaleString()} scans
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-4 flex justify-between text-[10px] font-medium text-slate-400">
+                <span>{dateLabels[0] || ''}</span>
+                <span>{dateLabels[4] || ''}</span>
+                <span>{dateLabels[8] || ''}</span>
+                <span>{dateLabels[13] || ''}</span>
+                <span>{dateLabels[17] || ''}</span>
+              </div>
+            </div>
+
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-bold text-slate-950 dark:text-white">
+                    Quick insights
                   </h2>
 
-                  <p className="mt-2 text-sm leading-6 text-indigo-100">
-                    Choose from URLs, contact cards, Wi-Fi, payments,
-                    social profiles, events, coupons, multi-links and
-                    more.
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Calculated from recorded scans
                   </p>
                 </div>
 
-                <Link
-                  to="/create"
-                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-indigo-700 transition hover:bg-indigo-50"
-                >
-                  <Plus size={17} />
-                  Create QR code
-                </Link>
+                <Activity size={19} className="text-indigo-500" />
               </div>
-            </section>
-          </>
-        )}
-      </div>
-    </DashboardLayout>
+
+              <div className="mt-6 space-y-5">
+                <InsightRow
+                  icon={Eye}
+                  label="Most scanned"
+                  value={mostScannedName}
+                  detail={
+                    mostScannedCount > 0
+                      ? `${mostScannedCount.toLocaleString()} scans`
+                      : 'No recorded scans'
+                  }
+                />
+
+                <InsightRow
+                  icon={Clock3}
+                  label="Peak time"
+                  value={peakTime}
+                  detail="Based on recorded scan times"
+                />
+
+                <InsightRow
+                  icon={ExternalLink}
+                  label="Top destination"
+                  value={topDestinationDisplay}
+                  detail="Destination of your most scanned QR code"
+                />
+
+                <InsightRow
+                  icon={BarChart3}
+                  label="Growth"
+                  value={growth ?? 'Not enough data'}
+                  detail="Compared with previous 30 days"
+                />
+              </div>
+
+              <Link
+                to="/analytics"
+                className="mt-7 flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-bold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Explore full analytics
+                <ArrowRight size={14} />
+              </Link>
+            </div>
+          </section>
+
+          <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 to-violet-700 p-6 text-white shadow-xl shadow-indigo-600/10 sm:p-8">
+            <div className="flex flex-col gap-7 lg:flex-row lg:items-center lg:justify-between">
+              <div className="max-w-2xl">
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-200">
+                  Build something new
+                </p>
+
+                <h2 className="mt-2 text-2xl font-black tracking-tight">
+                  Turn any destination into a polished QR experience.
+                </h2>
+
+                <p className="mt-2 text-sm leading-6 text-indigo-100">
+                  Choose from URLs, contact cards, Wi-Fi, payments,
+                  social profiles, events, coupons, multi-links and
+                  more.
+                </p>
+              </div>
+
+              <Link
+                to="/create"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-indigo-700 transition hover:bg-indigo-50"
+              >
+                <Plus size={17} />
+                Create QR code
+              </Link>
+            </div>
+          </section>
+        </>
+      )}
+    </div>
   );
 }
 
