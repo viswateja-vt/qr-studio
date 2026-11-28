@@ -1,28 +1,39 @@
+
 import {
   createContext,
   useContext,
   useEffect,
-  useMemo,
   useState,
   type ReactNode,
 } from 'react';
+
+import type {
+  Session,
+  User as SupabaseUser,
+} from '@supabase/supabase-js';
+
+import { supabase } from '../lib/supabase';
 
 export interface LocalUser {
   id: string;
   email: string;
   name: string;
+  full_name?: string;
+  company?: string;
+  website?: string;
+  phone?: string;
+  bio?: string;
   createdAt: string;
-}
-
-interface StoredAccount {
-  user: LocalUser;
-  password: string;
+  created_at?: string;
 }
 
 interface AuthContextValue {
   user: LocalUser | null;
-  session: null;
+  profile: LocalUser | null;
+  session: Session | null;
   loading: boolean;
+
+  refreshProfile: () => Promise<void>;
 
   signIn: (
     email: string,
@@ -53,69 +64,33 @@ const AuthContext = createContext<
   AuthContextValue | undefined
 >(undefined);
 
-const USERS_KEY = 'qr-studio-local-users';
 const SESSION_KEY = 'qr-studio-local-user';
-
-function readAccounts(): Record<
-  string,
-  StoredAccount
-> {
-  try {
-    const stored = localStorage.getItem(USERS_KEY);
-
-    if (!stored) {
-      return {};
-    }
-
-    return JSON.parse(stored) as Record<
-      string,
-      StoredAccount
-    >;
-  } catch {
-    return {};
-  }
-}
-
-function writeAccounts(
-  accounts: Record<string, StoredAccount>
-) {
-  localStorage.setItem(
-    USERS_KEY,
-    JSON.stringify(accounts)
-  );
-}
-
-function readCurrentUser(): LocalUser | null {
-  try {
-    const stored =
-      localStorage.getItem(SESSION_KEY);
-
-    if (!stored) {
-      return null;
-    }
-
-    return JSON.parse(stored) as LocalUser;
-  } catch {
-    localStorage.removeItem(SESSION_KEY);
-    return null;
-  }
-}
-
-function createUser(
-  email: string
-): LocalUser {
-  const now = new Date().toISOString();
-
-  return {
-    id: `local-${crypto.randomUUID()}`,
-    email,
-    name: email.split('@')[0],
-    createdAt: now,
-  };
-}
 
 function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
+}
+
+function mapSupabaseUser(
+  supabaseUser: SupabaseUser
+): LocalUser {
+  const metadata = supabaseUser.user_metadata ?? {};
+
+  return {
+    id: supabaseUser.id,
+    email: supabaseUser.email ?? '',
+    name:
+      metadata.name ??
+      metadata.full_name ??
+      supabaseUser.email?.split('@')[0] ??
+      'User',
+    full_name: metadata.full_name ?? metadata.name ?? '',
+    company: metadata.company ?? '',
+    website: metadata.website ?? '',
+    phone: metadata.phone ?? '',
+    bio: metadata.bio ?? '',
+    createdAt: supabaseUser.created_at,
+    created_at: supabaseUser.created_at,
+  };
 }
 
 export function AuthProvider({
@@ -126,23 +101,89 @@ export function AuthProvider({
   const [user, setUser] =
     useState<LocalUser | null>(null);
 
+  const [session, setSession] =
+    useState<Session | null>(null);
+
   const [loading, setLoading] =
     useState(true);
 
-  useEffect(() => {
-    const currentUser =
-      readCurrentUser();
+  async function refreshProfile(): Promise<void> {
+    const {
+      data: { user: currentUser },
+      error,
+    } = await supabase.auth.getUser();
 
-    setUser(currentUser);
-    setLoading(false);
+    if (error || !currentUser) {
+      setUser(null);
+      return;
+    }
+
+    const refreshedUser = mapSupabaseUser(currentUser);
+
+    setUser(refreshedUser);
+
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify(refreshedUser)
+    );
+  }
+
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadSession() {
+      const {
+        data: { session: currentSession },
+        error,
+      } = await supabase.auth.getSession();
+
+      if (!mounted) return;
+
+      if (error) {
+        setSession(null);
+        setUser(null);
+      } else {
+        setSession(currentSession);
+        setUser(
+          currentSession?.user
+            ? mapSupabaseUser(currentSession.user)
+            : null
+        );
+      }
+
+      setLoading(false);
+    }
+
+    void loadSession();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(
+      (_event, currentSession) => {
+        if (!mounted) return;
+
+        setSession(currentSession);
+        setUser(
+          currentSession?.user
+            ? mapSupabaseUser(currentSession.user)
+            : null
+        );
+
+        setLoading(false);
+      }
+    );
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   async function signUp(
     email: string,
     password: string
   ) {
-    const normalizedEmail =
-      normalizeEmail(email);
+    const normalizedEmail = normalizeEmail(email);
 
     if (
       !normalizedEmail ||
@@ -163,32 +204,32 @@ export function AuthProvider({
       };
     }
 
-    const accounts = readAccounts();
+    const { data, error } =
+      await supabase.auth.signUp({
+        email: normalizedEmail,
+        password,
+        options: {
+          data: {
+            name: normalizedEmail.split('@')[0],
+          },
+        },
+      });
 
-    if (accounts[normalizedEmail]) {
-      return {
-        error: new Error(
-          'An account with this email already exists.'
-        ),
-      };
+    if (error) {
+      return { error };
     }
 
-    const newUser =
-      createUser(normalizedEmail);
+    if (data.session && data.user) {
+      const newUser = mapSupabaseUser(data.user);
 
-    accounts[normalizedEmail] = {
-      user: newUser,
-      password,
-    };
+      setSession(data.session);
+      setUser(newUser);
 
-    writeAccounts(accounts);
-
-    localStorage.setItem(
-      SESSION_KEY,
-      JSON.stringify(newUser)
-    );
-
-    setUser(newUser);
+      localStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify(newUser)
+      );
+    }
 
     return {
       error: null,
@@ -199,8 +240,7 @@ export function AuthProvider({
     email: string,
     password: string
   ) {
-    const normalizedEmail =
-      normalizeEmail(email);
+    const normalizedEmail = normalizeEmail(email);
 
     if (!normalizedEmail) {
       return {
@@ -218,28 +258,33 @@ export function AuthProvider({
       };
     }
 
-    const accounts = readAccounts();
+    const { data, error } =
+      await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
+        password,
+      });
 
-    const account =
-      accounts[normalizedEmail];
+    if (error) {
+      return { error };
+    }
 
-    if (
-      !account ||
-      account.password !== password
-    ) {
+    if (!data.user || !data.session) {
       return {
         error: new Error(
-          'Invalid email or password.'
+          'Supabase login session was not created.'
         ),
       };
     }
 
+    const loggedInUser = mapSupabaseUser(data.user);
+
+    setSession(data.session);
+    setUser(loggedInUser);
+
     localStorage.setItem(
       SESSION_KEY,
-      JSON.stringify(account.user)
+      JSON.stringify(loggedInUser)
     );
-
-    setUser(account.user);
 
     return {
       error: null,
@@ -247,11 +292,16 @@ export function AuthProvider({
   }
 
   async function signOut() {
-    localStorage.removeItem(
-      SESSION_KEY
-    );
+    const { error } = await supabase.auth.signOut();
 
+    if (error) {
+      return { error };
+    }
+
+    setSession(null);
     setUser(null);
+
+    localStorage.removeItem(SESSION_KEY);
 
     return {
       error: null,
@@ -271,84 +321,70 @@ export function AuthProvider({
       };
     }
 
-    const accounts = readAccounts();
+    const updateData: {
+      email?: string;
+      data?: {
+        name: string;
+      };
+    } = {};
 
-    const oldEmail = user.email;
-    const newEmail =
-      updates.email !== undefined
-        ? normalizeEmail(updates.email)
-        : oldEmail;
+    if (updates.email !== undefined) {
+      const newEmail = normalizeEmail(updates.email);
 
-    if (
-      !newEmail ||
-      !newEmail.includes('@')
-    ) {
-      return {
-        error: new Error(
-          'Please enter a valid email address.'
-        ),
+      if (
+        !newEmail ||
+        !newEmail.includes('@')
+      ) {
+        return {
+          error: new Error(
+            'Please enter a valid email address.'
+          ),
+        };
+      }
+
+      updateData.email = newEmail;
+    }
+
+    if (updates.name !== undefined) {
+      updateData.data = {
+        name: updates.name.trim() || user.name,
       };
     }
 
-    if (
-      newEmail !== oldEmail &&
-      accounts[newEmail]
-    ) {
-      return {
-        error: new Error(
-          'That email address is already in use.'
-        ),
-      };
+    const { data, error } =
+      await supabase.auth.updateUser(updateData);
+
+    if (error) {
+      return { error };
     }
 
-    const updatedUser: LocalUser = {
-      ...user,
-      name:
-        updates.name !== undefined
-          ? updates.name.trim() ||
-            user.name
-          : user.name,
-      email: newEmail,
-    };
+    if (data.user) {
+      const updatedUser = mapSupabaseUser(data.user);
 
-    const existingAccount =
-      accounts[oldEmail];
+      setUser(updatedUser);
 
-    if (existingAccount) {
-      delete accounts[oldEmail];
-
-      accounts[newEmail] = {
-        ...existingAccount,
-        user: updatedUser,
-      };
+      localStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify(updatedUser)
+      );
     }
-
-    writeAccounts(accounts);
-
-    localStorage.setItem(
-      SESSION_KEY,
-      JSON.stringify(updatedUser)
-    );
-
-    setUser(updatedUser);
 
     return {
       error: null,
     };
   }
 
-  const value = useMemo<AuthContextValue>(
-    () => ({
-      user,
-      session: null,
-      loading,
-      signIn,
-      signUp,
-      signOut,
-      updateProfile,
-    }),
-    [user, loading]
-  );
+  const value: AuthContextValue = {
+    user,
+    profile: user,
+    session,
+    loading,
+    refreshProfile,
+    signIn,
+    signUp,
+    signOut,
+    updateProfile,
+  };
 
   return (
     <AuthContext.Provider value={value}>
@@ -358,8 +394,7 @@ export function AuthProvider({
 }
 
 export function useAuth() {
-  const context =
-    useContext(AuthContext);
+  const context = useContext(AuthContext);
 
   if (!context) {
     throw new Error(

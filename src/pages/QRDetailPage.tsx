@@ -1,3 +1,4 @@
+
 import {
   ArrowLeft,
   BarChart3,
@@ -21,6 +22,8 @@ import { QRDisplay } from '../components/QRDisplay';
 import { QRDownloadModal } from '../components/QRDownloadModal';
 import { QRShareModal } from '../components/QRShareModal';
 import { Modal } from '../components/Modal';
+import { supabase } from '../lib/supabase';
+
 import {
   DEFAULT_QR_DESIGN,
   QR_TYPE_DEFINITIONS,
@@ -35,6 +38,7 @@ interface StoredQR {
   type: QRType;
   content: QRContent;
   design: QRDesign;
+  isDynamic?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -45,6 +49,7 @@ interface DemoQR {
   type: QRType;
   content: QRContent;
   design: QRDesign;
+  isDynamic?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -55,7 +60,6 @@ const demoQRs: DemoQR[] = [
     name: 'Summer Campaign',
     type: 'dynamic',
     content: {
-      type: 'dynamic',
       url: 'https://qrstudio.app/c/summer',
     },
     design: DEFAULT_QR_DESIGN,
@@ -67,7 +71,6 @@ const demoQRs: DemoQR[] = [
     name: 'Restaurant Menu',
     type: 'url',
     content: {
-      type: 'url',
       url: 'https://example.com/menu',
     },
     design: DEFAULT_QR_DESIGN,
@@ -79,12 +82,10 @@ const demoQRs: DemoQR[] = [
     name: 'Product Launch',
     type: 'event',
     content: {
-      type: 'event',
       title: 'Product Launch',
       description: 'Join us for the launch.',
       location: 'Hyderabad',
       startDate: '2026-10-15',
-      startTime: '18:00',
     },
     design: DEFAULT_QR_DESIGN,
     createdAt: new Date(Date.now() - 30 * 86400000).toISOString(),
@@ -98,6 +99,8 @@ export function QRDetailPage() {
 
   const [qr, setQr] = useState<StoredQR | DemoQR | null>(null);
   const [loading, setLoading] = useState(true);
+  const [scanCount, setScanCount] = useState(0);
+
   const [activeTab, setActiveTab] = useState<
     'overview' | 'analytics' | 'settings'
   >('overview');
@@ -111,27 +114,160 @@ export function QRDetailPage() {
   const [favorite, setFavorite] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // Load QR from Supabase first, then fallback to localStorage.
   useEffect(() => {
     let mounted = true;
 
-    try {
-      const stored = JSON.parse(
-        localStorage.getItem('qr-studio-codes') || '[]'
-      ) as StoredQR[];
+    async function loadQR() {
+      setLoading(true);
 
-      const localQR = stored.find((item) => item.id === id);
-      const demoQR = demoQRs.find((item) => item.id === id);
+      try {
+        if (!id) {
+          if (mounted) setQr(null);
+          return;
+        }
 
-      if (mounted) {
-        setQr(localQR || demoQR || null);
-        setLoading(false);
-      }
-    } catch {
-      if (mounted) {
-        setQr(demoQRs.find((item) => item.id === id) || null);
-        setLoading(false);
+        if (id.startsWith('demo-')) {
+          const demoQR = demoQRs.find((item) => item.id === id);
+
+          if (mounted) setQr(demoQR || null);
+          return;
+        }
+
+        const { data, error } = await supabase
+          .from('qr_codes')
+          .select('*')
+          .eq('id', id)
+          .maybeSingle();
+
+        if (error) {
+          throw error;
+        }
+
+        if (data) {
+          const savedData = (data.data || {}) as {
+            content?: QRContent;
+            design?: Partial<QRDesign>;
+          };
+
+          const savedContent = (
+            savedData.content ?? savedData
+          ) as QRContent;
+
+          const savedDesign: QRDesign = {
+            ...DEFAULT_QR_DESIGN,
+            ...(savedData.design || {}),
+            foregroundColor:
+              savedData.design?.foregroundColor ||
+              data.foreground_color ||
+              DEFAULT_QR_DESIGN.foregroundColor,
+            backgroundColor:
+              savedData.design?.backgroundColor ||
+              data.background_color ||
+              DEFAULT_QR_DESIGN.backgroundColor,
+            size:
+              savedData.design?.size ||
+              data.size ||
+              DEFAULT_QR_DESIGN.size,
+            errorCorrection:
+              savedData.design?.errorCorrection ||
+              data.error_correction ||
+              DEFAULT_QR_DESIGN.errorCorrection,
+            logoUrl:
+              savedData.design?.logoUrl ||
+              data.logo_url ||
+              undefined,
+          };
+
+          const savedQR: StoredQR = {
+            id: data.id,
+            name: data.name,
+            type: data.type as QRType,
+            content: savedContent,
+            design: savedDesign,
+            isDynamic: Boolean(data.is_dynamic),
+            createdAt: data.created_at,
+            updatedAt: data.created_at,
+          };
+
+          if (mounted) {
+            setQr(savedQR);
+          }
+
+          return;
+        }
+
+        const stored = JSON.parse(
+          localStorage.getItem('qr-studio-codes') || '[]'
+        ) as StoredQR[];
+
+        const localQR = stored.find((item) => item.id === id);
+        const demoQR = demoQRs.find((item) => item.id === id);
+
+        if (mounted) {
+          setQr(localQR || demoQR || null);
+        }
+      } catch (error) {
+        console.error('Unable to load QR from Supabase:', error);
+
+        try {
+          const stored = JSON.parse(
+            localStorage.getItem('qr-studio-codes') || '[]'
+          ) as StoredQR[];
+
+          const localQR = stored.find((item) => item.id === id);
+          const demoQR = demoQRs.find((item) => item.id === id);
+
+          if (mounted) {
+            setQr(localQR || demoQR || null);
+          }
+        } catch (storageError) {
+          console.error('Unable to load QR from localStorage:', storageError);
+
+          if (mounted) {
+            setQr(demoQRs.find((item) => item.id === id) || null);
+          }
+        }
+      } finally {
+        if (mounted) {
+          setLoading(false);
+        }
       }
     }
+
+    void loadQR();
+
+    return () => {
+      mounted = false;
+    };
+  }, [id]);
+
+  // Load real scan count from Supabase.
+  useEffect(() => {
+    if (!id || id.startsWith('demo-')) {
+      setScanCount(0);
+      return;
+    }
+
+    let mounted = true;
+
+    async function loadScanCount() {
+      const { count, error } = await supabase
+        .from('qr_scans')
+        .select('id', { count: 'exact', head: true })
+        .eq('qr_id', id);
+
+      if (error) {
+        console.error('Unable to load scan count:', error);
+        return;
+      }
+
+      if (mounted) {
+        setScanCount(count ?? 0);
+      }
+    }
+
+    void loadScanCount();
 
     return () => {
       mounted = false;
@@ -162,10 +298,22 @@ export function QRDetailPage() {
     return '';
   }, [qr]);
 
-  function handleDelete() {
+  // Delete QR from Supabase and localStorage.
+  async function handleDelete() {
     if (!qr) return;
 
     try {
+      if (!qr.id.startsWith('demo-')) {
+        const { error } = await supabase
+          .from('qr_codes')
+          .delete()
+          .eq('id', qr.id);
+
+        if (error) {
+          throw error;
+        }
+      }
+
       const stored = JSON.parse(
         localStorage.getItem('qr-studio-codes') || '[]'
       ) as StoredQR[];
@@ -176,11 +324,12 @@ export function QRDetailPage() {
         'qr-studio-codes',
         JSON.stringify(filtered)
       );
-    } catch {
-      // Ignore local storage failures.
-    }
 
-    navigate('/my-qr-codes');
+      navigate('/my-qr-codes');
+    } catch (error) {
+      console.error('Unable to delete QR:', error);
+      alert('Unable to delete QR code. Please try again.');
+    }
   }
 
   async function handleCopy() {
@@ -247,7 +396,7 @@ export function QRDetailPage() {
       ? 8421
       : qr.id === 'demo-event'
         ? 5248
-        : 0;
+        : scanCount;
 
   return (
     <DashboardLayout>
@@ -415,6 +564,8 @@ export function QRDetailPage() {
 
               <div className="rounded-2xl bg-slate-50 p-5 dark:bg-slate-950">
                 <QRDisplay
+                  qrId={qr.id}
+                  isDynamic={Boolean(qr.isDynamic)}
                   type={qr.type}
                   content={qr.content}
                   design={qr.design || DEFAULT_QR_DESIGN}
@@ -705,10 +856,11 @@ export function QRDetailPage() {
       <QRDownloadModal
         open={showDownload}
         onClose={() => setShowDownload(false)}
+        qrId={qr.id}
+        isDynamic={Boolean(qr.isDynamic)}
         type={qr.type}
         content={qr.content}
         design={qr.design || DEFAULT_QR_DESIGN}
-        name={qr.name}
       />
 
       <QRShareModal
@@ -742,7 +894,7 @@ export function QRDetailPage() {
 
             <button
               type="button"
-              onClick={handleDelete}
+              onClick={() => void handleDelete()}
               className="rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700"
             >
               Delete permanently
@@ -850,3 +1002,5 @@ function formatDate(value: string) {
     return value;
   }
 }
+
+export default QRDetailPage;

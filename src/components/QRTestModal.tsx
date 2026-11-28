@@ -1,3 +1,4 @@
+
 import {
   CheckCircle2,
   ExternalLink,
@@ -11,7 +12,7 @@ import { Modal } from './Modal';
 import { QRDisplay } from './QRDisplay';
 
 import type { QRRecord, QRDesign } from '../lib/qrTypes';
-import { DEFAULT_QR_DESIGN, getQRText } from '../lib/qrTypes';
+import { DEFAULT_QR_DESIGN } from '../lib/qrTypes';
 import { getQRText as getEncodedQRText } from '../lib/qrEngine';
 
 interface QRTestModalProps {
@@ -238,4 +239,3 @@ export function QRTestModal({
     </Modal>
   );
 }
-

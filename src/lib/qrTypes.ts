@@ -1,3 +1,4 @@
+
 export type QRType =
   | 'url'
   | 'text'
@@ -210,13 +211,8 @@ export interface SMSContent {
 export interface WiFiContent {
   ssid: string;
   password?: string;
-
-  // Preferred field used by the current form.
   encryption?: 'WPA' | 'WEP' | 'nopass';
-
-  // Original field retained for compatibility.
   security?: 'WPA' | 'WEP' | 'nopass';
-
   hidden?: boolean;
 }
 
@@ -267,13 +263,8 @@ export interface AppContent {
 
 export interface MultiLinkItem {
   id: string;
-
-  // Current UI field.
   label: string;
-
-  // Original field retained for compatibility.
   title?: string;
-
   url: string;
   description?: string;
 }
@@ -314,13 +305,8 @@ export interface CouponContent {
 
 export interface UPIContent {
   upiId: string;
-
-  // Current UI field.
   payeeName?: string;
-
-  // Original field retained for compatibility.
   name?: string;
-
   amount?: string;
   currency?: string;
   note?: string;
@@ -339,7 +325,6 @@ export interface BusinessContent {
   country?: string;
   latitude?: string;
   longitude?: string;
-
   hours?: string;
   logoUrl?: string;
   socialUrl?: string;
@@ -368,17 +353,12 @@ export interface QRDesign {
   size: number;
   foregroundColor: string;
   backgroundColor: string;
-
-  // Current designer fields.
   gradient?: boolean;
   gradientColor?: string;
-
-  // Original fields retained for compatibility.
   gradientEnabled?: boolean;
   gradientStart?: string;
   gradientEnd?: string;
   gradientAngle?: number;
-
   pattern:
     | 'square'
     | 'dots'
@@ -386,26 +366,21 @@ export interface QRDesign {
     | 'classy'
     | 'classy-rounded'
     | 'extra-rounded';
-
   eyeStyle:
     | 'square'
     | 'rounded'
     | 'dot';
-
   logo?: string;
   logoUrl?: string;
   logoSize?: number;
   logoMargin?: number;
-
   margin: number;
   quietZone?: number;
-
   errorCorrection:
     | 'L'
     | 'M'
     | 'Q'
     | 'H';
-
   transparentBackground?: boolean;
 }
 
@@ -413,23 +388,18 @@ export const DEFAULT_QR_DESIGN: QRDesign = {
   size: 512,
   foregroundColor: '#111827',
   backgroundColor: '#ffffff',
-
   gradient: false,
   gradientColor: '#4f46e5',
-
   gradientEnabled: false,
   gradientStart: '#111827',
   gradientEnd: '#4f46e5',
   gradientAngle: 45,
-
   pattern: 'square',
   eyeStyle: 'square',
-
   logo: undefined,
   logoUrl: undefined,
   logoSize: 22,
   logoMargin: 4,
-
   margin: 4,
   errorCorrection: 'M',
   quietZone: 4,
@@ -445,37 +415,28 @@ export interface QRRecord {
   shortCode?: string;
   destination?: string;
   isDynamic?: boolean;
-
   status:
     | 'active'
     | 'paused'
     | 'expired'
     | 'archived';
-
   scans: number;
-
-  // Current field.
   favorite: boolean;
-
-  // Compatibility alias used by the library UI.
   isFavorite?: boolean;
-
   tags: string[];
   folderId?: string;
   design: QRDesign;
-
   createdAt: string;
   updatedAt: string;
   startsAt?: string;
   expiresAt?: string;
-
-  // Compatibility state aliases used by some screens.
   isPaused?: boolean;
   isArchived?: boolean;
 }
 
 export function isDynamicQR(type: QRType) {
   return (
+    type === 'url' ||
     type === 'dynamic' ||
     type === 'multi-link' ||
     type === 'app'

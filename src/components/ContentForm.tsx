@@ -1,3 +1,4 @@
+
 import {
   CalendarDays,
   ChevronDown,
@@ -1111,7 +1112,7 @@ export function ContentForm({
 
           <Field
             label="Coupon code"
-            value={(content as CouponContent).code}
+            value={(content as CouponContent).code ?? ''}
             onChange={(code) =>
               onChange({
                 ...(content as CouponContent),

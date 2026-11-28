@@ -1,41 +1,119 @@
-import { useEffect, useState } from 'react';
+
+import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useParams } from 'react-router-dom';
-import { recordScanEvent } from '../lib/scanTracking';
+import { supabase } from '../lib/supabase';
+
+function detectDevice(): string {
+  const ua = navigator.userAgent.toLowerCase();
+
+  if (/ipad|tablet/.test(ua)) return 'Tablet';
+  if (/mobile|iphone|android/.test(ua)) return 'Mobile';
+
+  return 'Desktop';
+}
+
+function detectBrowser(): string {
+  const ua = navigator.userAgent;
+
+  if (/edg\//i.test(ua)) return 'Edge';
+  if (/opr\//i.test(ua)) return 'Opera';
+  if (/chrome|crios/i.test(ua)) return 'Chrome';
+  if (/firefox|fxios/i.test(ua)) return 'Firefox';
+  if (/safari/i.test(ua)) return 'Safari';
+
+  return 'Other';
+}
 
 export function QRRedirectPage() {
   const { id } = useParams<{ id: string }>();
-  const [error, setError] = useState(false);
+  const [error, setError] = useState('');
+
+  const requestRef = useRef<{
+    id: string;
+    promise: Promise<string | null>;
+  } | null>(null);
+
+  const redirectedRef = useRef(false);
 
   useEffect(() => {
+    let cancelled = false;
+
+    redirectedRef.current = false;
+    setError('');
+
     if (!id) {
-      setError(true);
+      setError('Invalid QR code link.');
       return;
     }
 
-    let cancelled = false;
+    if (!requestRef.current || requestRef.current.id !== id) {
+      const promise = (async (): Promise<string | null> => {
+        const { data, error: scanError } = await supabase.rpc(
+          'process_qr_scan',
+          {
+            p_qr_code_id: id,
+            p_device: detectDevice(),
+            p_browser: detectBrowser(),
+            p_user_agent: navigator.userAgent,
+          }
+        );
 
-    async function trackAndContinue() {
-      const scan = await recordScanEvent(id);
+        if (scanError) {
+          throw scanError;
+        }
 
-      if (cancelled) return;
+        return typeof data === 'string' ? data.trim() : null;
+      })();
 
-      if (!scan) {
-        setError(true);
-        return;
-      }
-
-      /*
-       * The destination lookup will be connected to the
-       * Supabase QR record in the next step.
-       *
-       * We intentionally do not redirect yet because
-       * redirecting without a server-side QR destination
-       * could produce an incorrect scan flow.
-       */
+      requestRef.current = {
+        id,
+        promise,
+      };
     }
 
-    trackAndContinue();
+    requestRef.current.promise
+      .then((destination) => {
+        if (cancelled || redirectedRef.current) return;
+
+        if (!destination) {
+          setError(
+            'This QR code has no valid redirect destination.'
+          );
+          return;
+        }
+
+        let destinationUrl: URL;
+
+        try {
+          destinationUrl = new URL(destination);
+        } catch {
+          setError('The QR code destination URL is invalid.');
+          return;
+        }
+
+        if (
+          destinationUrl.protocol !== 'http:' &&
+          destinationUrl.protocol !== 'https:'
+        ) {
+          setError('This QR code has an unsupported destination.');
+          return;
+        }
+
+        redirectedRef.current = true;
+        window.location.replace(destinationUrl.href);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+
+        console.error('QR scan failed:', err);
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to process this QR code.'
+        );
+      });
 
     return () => {
       cancelled = true;
@@ -45,12 +123,12 @@ export function QRRedirectPage() {
   if (error) {
     return (
       <main className="min-h-screen flex items-center justify-center px-6">
-        <div className="text-center">
+        <div className="max-w-md text-center">
           <h1 className="text-xl font-semibold">
             QR code unavailable
           </h1>
           <p className="mt-2 text-sm text-gray-500">
-            This QR code could not be processed.
+            {error}
           </p>
         </div>
       </main>
@@ -66,3 +144,5 @@ export function QRRedirectPage() {
     </main>
   );
 }
+
+export default QRRedirectPage;

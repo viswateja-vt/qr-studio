@@ -12,6 +12,8 @@ import { ContentForm } from '../components/ContentForm';
 import { DashboardLayout } from '../components/DashboardLayout';
 import { QRDesigner } from '../components/QRDesigner';
 import { QRDisplay } from '../components/QRDisplay';
+import { useAuth } from '../context/AuthContext';
+import { supabase } from '../lib/supabase';
 import {
   DEFAULT_QR_DESIGN,
   getDefaultContent,
@@ -25,6 +27,7 @@ import {
 export function MyQRCodePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { user } = useAuth();
 
   const initialType = getValidQRType(searchParams.get('type'));
 
@@ -36,6 +39,7 @@ export function MyQRCodePage() {
   const [design, setDesign] = useState<QRDesign>(DEFAULT_QR_DESIGN);
   const [name, setName] = useState('');
   const [isSaved, setIsSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const typeDefinition = useMemo(
     () => QR_TYPE_DEFINITIONS.find((item) => item.type === qrType),
@@ -56,7 +60,16 @@ export function MyQRCodePage() {
     setStep((current) => Math.max(current - 1, 1));
   }
 
-  function handleSave() {
+  async function handleSave() {
+    if (isSaved || isSaving) return;
+
+    if (!user?.id) {
+      alert('Please login to save your QR code.');
+      return;
+    }
+
+    setIsSaving(true);
+
     const now = new Date().toISOString();
 
     const qrId =
@@ -69,7 +82,7 @@ export function MyQRCodePage() {
       name: name.trim() || typeDefinition?.label || 'Untitled QR code',
       type: qrType,
       content,
-      userId: 'local-user',
+      userId: user.id,
       status: 'active',
       scans: 0,
       favorite: false,
@@ -87,23 +100,62 @@ export function MyQRCodePage() {
     };
 
     try {
-      const existing = JSON.parse(
-        localStorage.getItem('qr-studio-codes') || '[]',
-      ) as QRRecord[];
+      const contentData = content as Record<string, unknown>;
 
-      localStorage.setItem(
-        'qr-studio-codes',
-        JSON.stringify([record, ...existing]),
+      const destinationValue = String(
+        contentData.url ||
+          contentData.text ||
+          contentData.phone ||
+          contentData.email ||
+          '',
       );
-    } catch {
-      // Keep the UI usable if localStorage is unavailable.
+
+      const { error } = await supabase.from('qr_codes').insert({
+        id: qrId,
+        user_id: user.id,
+        name: record.name,
+        type: qrType,
+        is_dynamic: record.isDynamic,
+        destination: destinationValue,
+        data: { content, design },
+        tags: [],
+        is_active: true,
+        created_at: now,
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      try {
+        const existing = JSON.parse(
+          localStorage.getItem('qr-studio-codes') || '[]',
+        ) as QRRecord[];
+
+        localStorage.setItem(
+          'qr-studio-codes',
+          JSON.stringify([record, ...existing]),
+        );
+      } catch {
+        // Keep the UI usable if localStorage is unavailable.
+      }
+
+      setIsSaved(true);
+
+      window.setTimeout(() => {
+        navigate(`/qr/${qrId}`);
+      }, 500);
+    } catch (error) {
+      console.error('QR save error:', error);
+
+      alert(
+        error instanceof Error
+          ? error.message
+          : 'Failed to save QR code.',
+      );
+
+      setIsSaving(false);
     }
-
-    setIsSaved(true);
-
-    window.setTimeout(() => {
-      navigate(`/qr/${qrId}`);
-    }, 500);
   }
 
   return (
@@ -352,7 +404,7 @@ export function MyQRCodePage() {
                 <button
                   type="button"
                   onClick={handleBack}
-                  disabled={isSaved}
+                  disabled={isSaved || isSaving}
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-5 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
                   <ArrowLeft size={16} />
@@ -362,7 +414,7 @@ export function MyQRCodePage() {
                 <button
                   type="button"
                   onClick={handleSave}
-                  disabled={isSaved}
+                  disabled={isSaved || isSaving}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-600/20 transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-70"
                 >
                   {isSaved ? (
@@ -370,6 +422,8 @@ export function MyQRCodePage() {
                       <Check size={17} />
                       Saved
                     </>
+                  ) : isSaving ? (
+                    'Saving...'
                   ) : (
                     <>
                       <Check size={17} />
@@ -490,4 +544,3 @@ function getValidQRType(value: string | null): QRType {
 
   return match?.type || 'url';
 }
-

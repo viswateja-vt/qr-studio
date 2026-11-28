@@ -1,3 +1,4 @@
+
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -35,8 +36,47 @@ interface QRCreatePageProps {
   editId?: string;
 }
 
+type QRCreateType = QRType | 'pdf' | 'image' | 'video';
+
+function normalizeQRType(type: string): QRCreateType | null {
+  switch (type) {
+    case 'multi_link':
+      return 'multi-link';
+    case 'business_card':
+      return 'business';
+    case 'maps':
+      return 'location';
+    case 'url':
+    case 'multi-link':
+    case 'business':
+    case 'whatsapp':
+    case 'phone':
+    case 'email':
+    case 'sms':
+    case 'upi':
+    case 'text':
+    case 'pdf':
+    case 'image':
+    case 'video':
+      return type;
+    default:
+      return type as QRCreateType;
+  }
+}
+
+function getStoredQRType(type: QRCreateType): QRType {
+  switch (type) {
+    case 'pdf':
+    case 'image':
+    case 'video':
+      return 'url';
+    default:
+      return type as QRType;
+  }
+}
+
 const qrTypes: {
-  type: QRType;
+  type: QRCreateType;
   label: string;
   icon: typeof Link;
   desc: string;
@@ -48,13 +88,13 @@ const qrTypes: {
     desc: 'Redirect to any website',
   },
   {
-    type: 'multi_link',
+    type: 'multi-link',
     label: 'Multi-Link',
     icon: Link2,
     desc: 'Multiple destinations in one QR',
   },
   {
-    type: 'business_card',
+    type: 'business',
     label: 'Business Card',
     icon: CreditCard,
     desc: 'Digital contact card',
@@ -84,7 +124,7 @@ const qrTypes: {
     desc: 'Send a text message',
   },
   {
-    type: 'maps',
+    type: 'location',
     label: 'Google Maps',
     icon: MapPin,
     desc: 'Location on map',
@@ -142,7 +182,7 @@ export default function QRCreatePage({
     'type'
   );
 
-  const [selectedType, setSelectedType] = useState<QRType | null>(null);
+  const [selectedType, setSelectedType] = useState<QRCreateType | null>(null);
   const [name, setName] = useState('');
   const [isDynamic, setIsDynamic] = useState(false);
   const [destination, setDestination] = useState('');
@@ -193,9 +233,10 @@ export default function QRCreatePage({
         }
 
         const qrData = qr as QRCodeType;
+        const normalizedType = normalizeQRType(String(qrData.type));
 
         setEditingQR(qrData);
-        setSelectedType(qrData.type);
+        setSelectedType(normalizedType);
         setName(qrData.name);
         setIsDynamic(qrData.is_dynamic);
         setDestination(qrData.destination ?? '');
@@ -208,7 +249,7 @@ export default function QRCreatePage({
         setTags(qrData.tags.join(', '));
         setStep('content');
 
-        if (qrData.type === 'multi_link') {
+        if (normalizedType === 'multi-link') {
           const { data: qrLinks, error: linksError } = await supabase
             .from('qr_links')
             .select('*')
@@ -222,7 +263,7 @@ export default function QRCreatePage({
           if (qrLinks && qrLinks.length > 0) {
             setLinks(
               qrLinks.map((l: QRLink) => ({
-                label: l.label,
+                label: l.label ?? '',
                 url: l.url,
               }))
             );
@@ -250,7 +291,7 @@ export default function QRCreatePage({
       return '';
     }
 
-    if (selectedType === 'multi_link') {
+    if (selectedType === 'multi-link') {
       const validLinks = links.filter(
         (link) => link.url.trim().length > 0
       );
@@ -263,8 +304,8 @@ export default function QRCreatePage({
     }
 
     const payload = buildQRPayload(
-      selectedType,
-      destination.trim() || null,
+      getStoredQRType(selectedType),
+      destination.trim() || undefined,
       data
     );
 
@@ -349,7 +390,7 @@ export default function QRCreatePage({
 
         return null;
 
-      case 'multi_link': {
+      case 'multi-link': {
         const validLinks = links.filter(
           (link) => link.url.trim().length > 0
         );
@@ -371,7 +412,7 @@ export default function QRCreatePage({
         return null;
       }
 
-      case 'business_card':
+      case 'business':
         return 'Please create your business card from the Business Cards page.';
 
       case 'whatsapp':
@@ -402,7 +443,7 @@ export default function QRCreatePage({
 
         return null;
 
-      case 'maps':
+      case 'location':
         if (
           !destination.trim() &&
           !String(data.lat ?? '').trim() &&
@@ -533,7 +574,7 @@ export default function QRCreatePage({
       /*
        * MULTI LINK
        */
-      if (selectedType === 'multi_link') {
+      if (selectedType === 'multi-link') {
         const validLinks = links.filter(
           (link) => link.url.trim().length > 0
         );
@@ -548,7 +589,7 @@ export default function QRCreatePage({
       const qrRecord = {
         user_id: user.id,
         name: name.trim(),
-        type: selectedType,
+        type: getStoredQRType(selectedType!),
         is_dynamic: isDynamic,
         destination: finalPayload,
         data,
@@ -595,7 +636,7 @@ export default function QRCreatePage({
         /*
          * UPDATE MULTI-LINKS
          */
-        if (selectedType === 'multi_link') {
+        if (selectedType === 'multi-link') {
           const { error: deleteError } = await supabase
             .from('qr_links')
             .delete()
@@ -652,7 +693,7 @@ export default function QRCreatePage({
         /*
          * SAVE MULTI-LINKS
          */
-        if (selectedType === 'multi_link') {
+        if (selectedType === 'multi-link') {
           const validLinks = links.filter(
             (link) => link.url.trim().length > 0
           );
@@ -895,8 +936,8 @@ export default function QRCreatePage({
               </div>
 
               {/* DYNAMIC */}
-              {selectedType !== 'multi_link' &&
-                selectedType !== 'business_card' && (
+              {selectedType !== 'multi-link' &&
+                selectedType !== 'business' && (
                   <div className="flex items-center justify-between p-4 rounded-xl bg-slate-50 border border-slate-100">
                     <div>
                       <p className="text-sm font-medium text-slate-900">
@@ -1362,7 +1403,7 @@ function TypeSpecificFields({
   uploading,
   fileInputRef,
 }: {
-  type: QRType;
+  type: QRCreateType;
   destination: string;
   setDestination: (v: string) => void;
   data: Record<string, unknown>;
@@ -1380,7 +1421,7 @@ function TypeSpecificFields({
       | 'logo'
   ) => void;
   uploading: boolean;
-  fileInputRef: React.RefObject<HTMLInputElement | null>;
+  fileInputRef: React.RefObject<HTMLInputElement>;
 }) {
   const updateData = (
     key: string,
@@ -1408,7 +1449,7 @@ function TypeSpecificFields({
         </Field>
       );
 
-    case 'multi_link':
+    case 'multi-link':
       return (
         <div>
           <p className="text-sm text-slate-500 mb-3">
@@ -1630,7 +1671,7 @@ function TypeSpecificFields({
         </>
       );
 
-    case 'maps':
+    case 'location':
       return (
         <>
           <Field label="Location Query">
@@ -1815,7 +1856,7 @@ function TypeSpecificFields({
         </Field>
       );
 
-    case 'business_card':
+    case 'business':
       return (
         <div className="p-4 rounded-xl bg-blue-50 border border-blue-100 text-sm text-blue-700">
           Business card QR codes are managed from the Business Cards page.

@@ -1,4 +1,5 @@
-import QRCode from 'qrcode';
+
+import QRCodeStyling from 'qr-code-styling';
 
 import type {
   QRContent,
@@ -6,388 +7,15 @@ import type {
   QRType,
 } from './qrTypes';
 
-function clean(value: unknown) {
+function clean(value: unknown): string {
   return String(value ?? '').trim();
 }
 
-function encodeURL(url: string) {
-  const value = clean(url);
-
-  if (!value) {
-    return '';
-  }
-
-  return value;
+function escapeWiFi(value: string): string {
+  return value.replace(/([\\;,:"])/g, '\\$1');
 }
 
-function encodeEmail(
-  content: Extract<QRContent, { email: string }>
-) {
-  const email = clean(content.email);
-
-  if (!email) {
-    return '';
-  }
-
-  const params = new URLSearchParams();
-
-  if (content.subject) {
-    params.set(
-      'subject',
-      clean(content.subject)
-    );
-  }
-
-  if (content.body) {
-    params.set(
-      'body',
-      clean(content.body)
-    );
-  }
-
-  const query = params.toString();
-
-  return `mailto:${email}${query ? `?${query}` : ''}`;
-}
-
-function encodePhone(
-  content: Extract<QRContent, { phone: string }>
-) {
-  const phone = clean(content.phone);
-
-  return phone ? `tel:${phone}` : '';
-}
-
-function encodeSMS(
-  content: Extract<
-    QRContent,
-    { phone: string; message?: string }
-  >
-) {
-  const phone = clean(content.phone);
-
-  if (!phone) {
-    return '';
-  }
-
-  const message = clean(content.message);
-
-  return message
-    ? `SMSTO:${phone}:${message}`
-    : `SMSTO:${phone}:`;
-}
-
-function encodeWiFi(
-  content: Extract<
-    QRContent,
-    {
-      ssid: string;
-      password?: string;
-      security: string;
-    }
-  >
-) {
-  const ssid = clean(content.ssid);
-
-  if (!ssid) {
-    return '';
-  }
-
-  const security =
-    content.security === 'nopass'
-      ? 'nopass'
-      : content.security;
-
-  const password = clean(
-    content.password
-  );
-
-  const hidden = content.hidden
-    ? 'true'
-    : 'false';
-
-  return `WIFI:T:${security};S:${escapeWiFi(
-    ssid
-  )};P:${escapeWiFi(
-    password
-  )};H:${hidden};;`;
-}
-
-function escapeWiFi(value: string) {
-  return value.replace(
-    /([\\;,:"])/g,
-    '\\$1'
-  );
-}
-
-function encodeVCard(
-  content: Extract<
-    QRContent,
-    { firstName: string }
-  >
-) {
-  const firstName = clean(
-    content.firstName
-  );
-  const lastName = clean(
-    content.lastName
-  );
-
-  if (!firstName && !lastName) {
-    return '';
-  }
-
-  const fullName =
-    [firstName, lastName]
-      .filter(Boolean)
-      .join(' ');
-
-  const lines = [
-    'BEGIN:VCARD',
-    'VERSION:3.0',
-    `N:${lastName};${firstName};;;`,
-    `FN:${fullName}`,
-  ];
-
-  if (content.organization) {
-    lines.push(
-      `ORG:${clean(content.organization)}`
-    );
-  }
-
-  if (content.title) {
-    lines.push(
-      `TITLE:${clean(content.title)}`
-    );
-  }
-
-  if (content.phone) {
-    lines.push(
-      `TEL:${clean(content.phone)}`
-    );
-  }
-
-  if (content.email) {
-    lines.push(
-      `EMAIL:${clean(content.email)}`
-    );
-  }
-
-  if (content.website) {
-    lines.push(
-      `URL:${clean(content.website)}`
-    );
-  }
-
-  if (
-    content.street ||
-    content.city ||
-    content.state ||
-    content.postalCode ||
-    content.country
-  ) {
-    lines.push(
-      `ADR:;;${clean(
-        content.street
-      )};${clean(
-        content.city
-      )};${clean(
-        content.state
-      )};${clean(
-        content.postalCode
-      )};${clean(content.country)}`
-    );
-  }
-
-  lines.push('END:VCARD');
-
-  return lines.join('\n');
-}
-
-function encodeLocation(
-  content: Extract<
-    QRContent,
-    { latitude: string; longitude: string }
-  >
-) {
-  const latitude = clean(
-    content.latitude
-  );
-
-  const longitude = clean(
-    content.longitude
-  );
-
-  if (!latitude || !longitude) {
-    return '';
-  }
-
-  const label = clean(
-    content.label
-  );
-
-  return label
-    ? `geo:${latitude},${longitude}?q=${encodeURIComponent(
-        label
-      )}`
-    : `geo:${latitude},${longitude}`;
-}
-
-function encodeWhatsApp(
-  content: Extract<
-    QRContent,
-    { phone: string; message?: string }
-  >
-) {
-  const phone = clean(content.phone);
-
-  if (!phone) {
-    return '';
-  }
-
-  const message = clean(
-    content.message
-  );
-
-  return `https://wa.me/${phone.replace(
-    /[^\d+]/g,
-    ''
-  )}${
-    message
-      ? `?text=${encodeURIComponent(message)}`
-      : ''
-  }`;
-}
-
-function encodeSocial(
-  content: Extract<
-    QRContent,
-    { platform: string; url: string }
-  >
-) {
-  return encodeURL(content.url);
-}
-
-function encodeApp(
-  content: Extract<
-    QRContent,
-    {
-      iosUrl?: string;
-      androidUrl?: string;
-      fallbackUrl?: string;
-    }
-  >
-) {
-  return (
-    clean(content.fallbackUrl) ||
-    clean(content.iosUrl) ||
-    clean(content.androidUrl)
-  );
-}
-
-function encodeMultiLink(
-  content: Extract<
-    QRContent,
-    {
-      title: string;
-      links: Array<{
-        id: string;
-        title: string;
-        url: string;
-      }>;
-    }
-  >
-) {
-  const firstValidLink =
-    content.links?.find(
-      (link) => clean(link.url)
-    );
-
-  return firstValidLink
-    ? encodeURL(firstValidLink.url)
-    : '';
-}
-
-function encodeEvent(
-  content: Extract<
-    QRContent,
-    { title: string; startDate: string }
-  >
-) {
-  if (
-    !clean(content.title) ||
-    !clean(content.startDate)
-  ) {
-    return '';
-  }
-
-  const start = toCalendarDate(
-    content.startDate
-  );
-
-  const end = content.endDate
-    ? toCalendarDate(content.endDate)
-    : start;
-
-  const lines = [
-    'BEGIN:VEVENT',
-    `SUMMARY:${escapeICal(
-      content.title
-    )}`,
-  ];
-
-  if (start) {
-    lines.push(`DTSTART:${start}`);
-  }
-
-  if (end) {
-    lines.push(`DTEND:${end}`);
-  }
-
-  if (content.description) {
-    lines.push(
-      `DESCRIPTION:${escapeICal(
-        content.description
-      )}`
-    );
-  }
-
-  if (content.location) {
-    lines.push(
-      `LOCATION:${escapeICal(
-        content.location
-      )}`
-    );
-  }
-
-  lines.push('END:VEVENT');
-
-  return [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    ...lines,
-    'END:VCALENDAR',
-  ].join('\n');
-}
-
-function toCalendarDate(
-  value: string
-) {
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return '';
-  }
-
-  return date
-    .toISOString()
-    .replace(/[-:]/g, '')
-    .replace(/\.\d{3}Z$/, 'Z');
-}
-
-function escapeICal(
-  value: string
-) {
+function escapeICal(value: string): string {
   return value
     .replace(/\\/g, '\\\\')
     .replace(/\n/g, '\\n')
@@ -395,276 +23,285 @@ function escapeICal(
     .replace(/;/g, '\\;');
 }
 
-function encodeCoupon(
-  content: Extract<
-    QRContent,
-    { title: string }
-  >
-) {
-  const parts = [
-    content.title,
-    content.description,
-    content.code
-      ? `Code: ${content.code}`
-      : '',
-    content.discount
-      ? `Offer: ${content.discount}`
-      : '',
-  ].filter(Boolean);
+function toCalendarDate(value: string): string {
+  const date = new Date(value);
 
-  return parts.join('\n');
+  if (Number.isNaN(date.getTime())) return '';
+
+  return date
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z');
 }
 
-function encodeUPI(
-  content: Extract<
-    QRContent,
-    { upiId: string }
-  >
-) {
-  const upiId = clean(
-    content.upiId
-  );
+function encodeContent(type: QRType, content: QRContent): string {
+  const data = content as Record<string, any>;
 
-  if (!upiId) {
-    return '';
+  switch (type) {
+    case 'url':
+      return clean(data.url);
+
+    case 'text':
+      return clean(data.text);
+
+    case 'email': {
+      const email = clean(data.email);
+      if (!email) return '';
+
+      const params = new URLSearchParams();
+
+      if (data.subject) {
+        params.set('subject', clean(data.subject));
+      }
+
+      if (data.body) {
+        params.set('body', clean(data.body));
+      }
+
+      const query = params.toString();
+
+      return `mailto:${email}${query ? `?${query}` : ''}`;
+    }
+
+    case 'phone': {
+      const phone = clean(data.phone);
+      return phone ? `tel:${phone}` : '';
+    }
+
+    case 'sms': {
+      const phone = clean(data.phone);
+
+      if (!phone) return '';
+
+      return `SMSTO:${phone}:${clean(data.message)}`;
+    }
+
+    case 'wifi': {
+      const ssid = clean(data.ssid);
+
+      if (!ssid) return '';
+
+      const security =
+        data.security === 'nopass'
+          ? 'nopass'
+          : clean(data.security || data.encryption || 'WPA');
+
+      return `WIFI:T:${security};S:${escapeWiFi(ssid)};P:${escapeWiFi(clean(data.password))};H:${data.hidden ? 'true' : 'false'};;`;
+    }
+
+    case 'vcard': {
+      const firstName = clean(data.firstName);
+      const lastName = clean(data.lastName);
+
+      if (!firstName && !lastName) return '';
+
+      const fullName = [firstName, lastName]
+        .filter(Boolean)
+        .join(' ');
+
+      const lines = [
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        `N:${lastName};${firstName};;;`,
+        `FN:${fullName}`,
+      ];
+
+      if (data.organization) {
+        lines.push(`ORG:${clean(data.organization)}`);
+      }
+
+      if (data.title) {
+        lines.push(`TITLE:${clean(data.title)}`);
+      }
+
+      if (data.phone) {
+        lines.push(`TEL:${clean(data.phone)}`);
+      }
+
+      if (data.email) {
+        lines.push(`EMAIL:${clean(data.email)}`);
+      }
+
+      if (data.website) {
+        lines.push(`URL:${clean(data.website)}`);
+      }
+
+      if (
+        data.street ||
+        data.city ||
+        data.state ||
+        data.postalCode ||
+        data.country
+      ) {
+        lines.push(
+          `ADR:;;${clean(data.street)};${clean(data.city)};${clean(data.state)};${clean(data.postalCode)};${clean(data.country)}`
+        );
+      }
+
+      lines.push('END:VCARD');
+
+      return lines.join('\n');
+    }
+
+    case 'location': {
+      const latitude = clean(data.latitude ?? data.lat);
+      const longitude = clean(data.longitude ?? data.lng);
+
+      if (!latitude || !longitude) return '';
+
+      const label = clean(data.label);
+
+      return label
+        ? `geo:${latitude},${longitude}?q=${encodeURIComponent(label)}`
+        : `geo:${latitude},${longitude}`;
+    }
+
+    case 'whatsapp': {
+      const phone = clean(data.phone);
+
+      if (!phone) return '';
+
+      const message = clean(data.message);
+
+      return `https://wa.me/${phone.replace(/[^\d+]/g, '')}${message ? `?text=${encodeURIComponent(message)}` : ''}`;
+    }
+
+    case 'social':
+      return clean(data.url);
+
+    case 'app':
+      return (
+        clean(data.fallbackUrl) ||
+        clean(data.iosUrl) ||
+        clean(data.androidUrl)
+      );
+
+    case 'multi-link': {
+      const firstLink = data.links?.find(
+        (link: any) => clean(link.url)
+      );
+
+      return firstLink ? clean(firstLink.url) : '';
+    }
+
+    case 'dynamic':
+      return clean(data.destination);
+
+    case 'event': {
+      if (!clean(data.title) || !clean(data.startDate)) {
+        return '';
+      }
+
+      const start = toCalendarDate(data.startDate);
+      const end = data.endDate
+        ? toCalendarDate(data.endDate)
+        : start;
+
+      const lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'BEGIN:VEVENT',
+        `SUMMARY:${escapeICal(clean(data.title))}`,
+      ];
+
+      if (start) {
+        lines.push(`DTSTART:${start}`);
+      }
+
+      if (end) {
+        lines.push(`DTEND:${end}`);
+      }
+
+      if (data.description) {
+        lines.push(
+          `DESCRIPTION:${escapeICal(clean(data.description))}`
+        );
+      }
+
+      if (data.location) {
+        lines.push(
+          `LOCATION:${escapeICal(clean(data.location))}`
+        );
+      }
+
+      lines.push('END:VEVENT', 'END:VCALENDAR');
+
+      return lines.join('\n');
+    }
+
+    case 'coupon': {
+      return [
+        clean(data.title),
+        clean(data.description),
+        data.code ? `Code: ${clean(data.code)}` : '',
+        data.discount ? `Offer: ${clean(data.discount)}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
+
+    case 'upi': {
+      const upiId = clean(data.upiId);
+
+      if (!upiId) return '';
+
+      const params = new URLSearchParams();
+
+      params.set('pa', upiId);
+
+      const payeeName = clean(data.payeeName || data.name);
+
+      if (payeeName) {
+        params.set('pn', payeeName);
+      }
+
+      if (data.amount) {
+        params.set('am', clean(data.amount));
+      }
+
+      if (data.currency) {
+        params.set('cu', clean(data.currency));
+      }
+
+      if (data.note) {
+        params.set('tn', clean(data.note));
+      }
+
+      return `upi://pay?${params.toString()}`;
+    }
+
+    case 'business': {
+      return [
+        clean(data.name),
+        clean(data.description),
+        clean(data.phone),
+        clean(data.email),
+        clean(data.website),
+        clean(data.address),
+        [
+          data.city,
+          data.state,
+          data.postalCode,
+          data.country,
+        ]
+          .map(clean)
+          .filter(Boolean)
+          .join(', '),
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
+
+    default:
+      return '';
   }
-
-  const params = new URLSearchParams();
-
-  params.set('pa', upiId);
-
-  if (content.name) {
-    params.set(
-      'pn',
-      clean(content.name)
-    );
-  }
-
-  if (content.amount) {
-    params.set(
-      'am',
-      clean(content.amount)
-    );
-  }
-
-  if (content.currency) {
-    params.set(
-      'cu',
-      clean(content.currency)
-    );
-  }
-
-  if (content.note) {
-    params.set(
-      'tn',
-      clean(content.note)
-    );
-  }
-
-  return `upi://pay?${params.toString()}`;
-}
-
-function encodeBusiness(
-  content: Extract<
-    QRContent,
-    { name: string }
-  >
-) {
-  const lines = [
-    content.name,
-    content.description,
-    content.phone,
-    content.email,
-    content.website,
-    content.address,
-    [
-      content.city,
-      content.state,
-      content.postalCode,
-      content.country,
-    ]
-      .filter(Boolean)
-      .join(', '),
-  ].filter(Boolean);
-
-  return lines.join('\n');
 }
 
 export function contentToString(
   type: QRType,
   content: QRContent
 ): string {
-  switch (type) {
-    case 'url':
-      return encodeURL(
-        (content as Extract<
-          QRContent,
-          { url: string }
-        >).url
-      );
-
-    case 'text':
-      return clean(
-        (
-          content as Extract<
-            QRContent,
-            { text: string }
-          >
-        ).text
-      );
-
-    case 'email':
-      return encodeEmail(
-        content as Extract<
-          QRContent,
-          { email: string }
-        >
-      );
-
-    case 'phone':
-      return encodePhone(
-        content as Extract<
-          QRContent,
-          { phone: string }
-        >
-      );
-
-    case 'sms':
-      return encodeSMS(
-        content as Extract<
-          QRContent,
-          { phone: string; message?: string }
-        >
-      );
-
-    case 'wifi':
-      return encodeWiFi(
-        content as Extract<
-          QRContent,
-          {
-            ssid: string;
-            password?: string;
-            security: string;
-          }
-        >
-      );
-
-    case 'vcard':
-      return encodeVCard(
-        content as Extract<
-          QRContent,
-          { firstName: string }
-        >
-      );
-
-    case 'location':
-      return encodeLocation(
-        content as Extract<
-          QRContent,
-          {
-            latitude: string;
-            longitude: string;
-          }
-        >
-      );
-
-    case 'whatsapp':
-      return encodeWhatsApp(
-        content as Extract<
-          QRContent,
-          {
-            phone: string;
-            message?: string;
-          }
-        >
-      );
-
-    case 'social':
-      return encodeSocial(
-        content as Extract<
-          QRContent,
-          {
-            platform: string;
-            url: string;
-          }
-        >
-      );
-
-    case 'app':
-      return encodeApp(
-        content as Extract<
-          QRContent,
-          {
-            iosUrl?: string;
-            androidUrl?: string;
-            fallbackUrl?: string;
-          }
-        >
-      );
-
-    case 'multi-link':
-      return encodeMultiLink(
-        content as Extract<
-          QRContent,
-          {
-            title: string;
-            links: Array<{
-              id: string;
-              title: string;
-              url: string;
-            }>;
-          }
-        >
-      );
-
-    case 'dynamic':
-      return clean(
-        (
-          content as Extract<
-            QRContent,
-            { destination: string }
-          >
-        ).destination
-      );
-
-    case 'event':
-      return encodeEvent(
-        content as Extract<
-          QRContent,
-          {
-            title: string;
-            startDate: string;
-          }
-        >
-      );
-
-    case 'coupon':
-      return encodeCoupon(
-        content as Extract<
-          QRContent,
-          { title: string }
-        >
-      );
-
-    case 'upi':
-      return encodeUPI(
-        content as Extract<
-          QRContent,
-          { upiId: string }
-        >
-      );
-
-    case 'business':
-      return encodeBusiness(
-        content as Extract<
-          QRContent,
-          { name: string }
-        >
-      );
-
-    default:
-      return '';
-  }
+  return encodeContent(type, content);
 }
 
 export interface QRGenerateOptions {
@@ -673,123 +310,160 @@ export interface QRGenerateOptions {
   design?: Partial<QRDesign>;
 }
 
-export async function generateQRCodeDataURL(
-  options: QRGenerateOptions
-): Promise<string> {
-  const value = contentToString(
-    options.type,
-    options.content
-  );
+type DotType =
+  | 'square'
+  | 'dots'
+  | 'rounded'
+  | 'extra-rounded'
+  | 'classy'
+  | 'classy-rounded';
 
-  if (!value) {
-    throw new Error(
-      'Please provide content for this QR code.'
-    );
+function getDotType(
+  pattern?: QRDesign['pattern']
+): DotType {
+  switch (pattern) {
+    case 'dots':
+      return 'dots';
+
+    case 'rounded':
+      return 'rounded';
+
+    case 'classy':
+      return 'classy';
+
+    case 'classy-rounded':
+      return 'classy-rounded';
+
+    case 'extra-rounded':
+      return 'extra-rounded';
+
+    default:
+      return 'square';
   }
-
-  const design = {
-    size:
-      options.design?.size ?? 512,
-
-    foregroundColor:
-      options.design
-        ?.foregroundColor ?? '#111827',
-
-    backgroundColor:
-      options.design
-        ?.backgroundColor ?? '#ffffff',
-
-    margin:
-      options.design?.margin ?? 4,
-
-    errorCorrection:
-      options.design
-        ?.errorCorrection ?? 'M',
-
-    transparentBackground:
-      options.design
-        ?.transparentBackground ?? false,
-  };
-
-  return QRCode.toDataURL(
-    value,
-    {
-      width: design.size,
-      margin: design.margin,
-      errorCorrectionLevel:
-        design.errorCorrection,
-
-      color: {
-        dark: design.foregroundColor,
-        light:
-          design.transparentBackground
-            ? '#00000000'
-            : design.backgroundColor,
-      },
-    }
-  );
 }
 
-export async function generateQRCodeSVG(
-  options: QRGenerateOptions
-): Promise<string> {
-  const value = contentToString(
-    options.type,
-    options.content
-  );
+function getEyeType(
+  style?: QRDesign['eyeStyle']
+): 'square' | 'dot' | 'extra-rounded' {
+  switch (style) {
+    case 'dot':
+      return 'dot';
 
-  if (!value) {
-    throw new Error(
-      'Please provide content for this QR code.'
-    );
+    case 'rounded':
+      return 'extra-rounded';
+
+    default:
+      return 'square';
   }
-
-  const design = {
-    size:
-      options.design?.size ?? 512,
-
-    foregroundColor:
-      options.design
-        ?.foregroundColor ?? '#111827',
-
-    backgroundColor:
-      options.design
-        ?.backgroundColor ?? '#ffffff',
-
-    margin:
-      options.design?.margin ?? 4,
-
-    errorCorrection:
-      options.design
-        ?.errorCorrection ?? 'M',
-  };
-
-  return QRCode.toString(
-    value,
-    {
-      type: 'svg',
-
-      width: design.size,
-
-      margin: design.margin,
-
-      errorCorrectionLevel:
-        design.errorCorrection,
-
-      color: {
-        dark: design.foregroundColor,
-        light: design.backgroundColor,
-      },
-    }
-  );
 }
 
-export async function generateQRCodeBuffer(
+function getDesignOptions(design?: Partial<QRDesign>) {
+  const size = Math.max(
+    128,
+    Math.min(2048, design?.size ?? 512)
+  );
+
+  const foreground =
+    design?.foregroundColor ?? '#111827';
+
+  const background = design?.transparentBackground
+    ? 'transparent'
+    : design?.backgroundColor ?? '#ffffff';
+
+  const gradientEnabled = Boolean(
+    design?.gradientEnabled ?? design?.gradient
+  );
+
+  const gradientStart =
+    design?.gradientStart ?? foreground;
+
+  const gradientEnd =
+    design?.gradientEnd ??
+    design?.gradientColor ??
+    '#4f46e5';
+
+  const angle = design?.gradientAngle ?? 45;
+
+  const dotsColor = gradientEnabled
+    ? undefined
+    : foreground;
+
+  const dotsGradient = gradientEnabled
+    ? {
+        type: 'linear' as const,
+        rotation: (angle * Math.PI) / 180,
+        colorStops: [
+          { offset: 0, color: gradientStart },
+          { offset: 1, color: gradientEnd },
+        ],
+      }
+    : undefined;
+
+  const eyeType = getEyeType(design?.eyeStyle);
+
+  const logo =
+    design?.logoUrl || design?.logo || undefined;
+
+  const logoSize = Math.max(
+    0.1,
+    Math.min(0.4, (design?.logoSize ?? 22) / 100)
+  );
+
+  return {
+    width: size,
+    height: size,
+    type: 'canvas' as const,
+    data: '',
+    margin: Math.max(
+      0,
+      Math.min(
+        32,
+        design?.quietZone ?? design?.margin ?? 4
+      )
+    ),
+    qrOptions: {
+      errorCorrectionLevel:
+        design?.errorCorrection ?? 'M',
+    },
+    dotsOptions: {
+      type: getDotType(design?.pattern),
+      color: dotsColor,
+      gradient: dotsGradient,
+    },
+    backgroundOptions: {
+      color: background,
+    },
+    cornersSquareOptions: {
+      type: eyeType,
+      color: gradientEnabled
+        ? gradientStart
+        : foreground,
+    },
+    cornersDotOptions: {
+      type:
+        eyeType === 'square'
+          ? ('square' as const)
+          : ('dot' as const),
+      color: gradientEnabled
+        ? gradientEnd
+        : foreground,
+    },
+    image: logo,
+    imageOptions: {
+      hideBackgroundDots: true,
+      imageSize: logoSize,
+      margin: Math.max(
+        0,
+        design?.logoMargin ?? 4
+      ),
+      crossOrigin: 'anonymous' as const,
+    },
+  };
+}
+
+function createQRCode(
   options: QRGenerateOptions,
-  type:
-    | 'png'
-    | 'jpeg'
-    | 'svg' = 'png'
+  outputType: 'canvas' | 'svg' = 'canvas'
 ) {
   const value = contentToString(
     options.type,
@@ -802,45 +476,100 @@ export async function generateQRCodeBuffer(
     );
   }
 
-  const design = {
-    size:
-      options.design?.size ?? 512,
+  const designOptions = getDesignOptions(options.design);
 
-    foregroundColor:
-      options.design
-        ?.foregroundColor ?? '#111827',
+  return new QRCodeStyling({
+    ...designOptions,
+    type: outputType,
+    data: value,
+  });
+}
 
-    backgroundColor:
-      options.design
-        ?.backgroundColor ?? '#ffffff',
+/**
+ * Converts QRCodeStyling output into a browser Blob.
+ * Uint8Array is copied into a fresh ArrayBuffer to avoid
+ * BlobPart / SharedArrayBuffer TypeScript incompatibilities.
+ */
+function asBlob(value: Blob | Uint8Array): Blob {
+  if (value instanceof Blob) {
+    return value;
+  }
 
-    margin:
-      options.design?.margin ?? 4,
+  const buffer = new ArrayBuffer(value.byteLength);
+  new Uint8Array(buffer).set(value);
 
-    errorCorrection:
-      options.design
-        ?.errorCorrection ?? 'M',
-  };
+  return new Blob([buffer]);
+}
 
-  return QRCode.toBuffer(
-    value,
-    {
-      type,
+function blobToDataURL(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
 
-      width: design.size,
+    reader.onload = () => {
+      resolve(String(reader.result));
+    };
 
-      margin: design.margin,
+    reader.onerror = () => {
+      reject(
+        new Error('Unable to read generated QR code.')
+      );
+    };
 
-      errorCorrectionLevel:
-        design.errorCorrection,
+    reader.readAsDataURL(blob);
+  });
+}
 
-      color: {
-        dark: design.foregroundColor,
-        light: design.backgroundColor,
-      },
-    } as Parameters<
-      typeof QRCode.toBuffer
-    >[1]
+export async function generateQRCodeDataURL(
+  options: QRGenerateOptions
+): Promise<string> {
+  const qrCode = createQRCode(options, 'canvas');
+
+  const blob = await qrCode.getRawData('png');
+
+  if (!blob) {
+    throw new Error(
+      'Unable to generate QR code image.'
+    );
+  }
+
+  return blobToDataURL(asBlob(blob));
+}
+
+export async function generateQRCodeSVG(
+  options: QRGenerateOptions
+): Promise<string> {
+  const qrCode = createQRCode(options, 'svg');
+
+  const blob = await qrCode.getRawData('svg');
+
+  if (!blob) {
+    throw new Error(
+      'Unable to generate QR code SVG.'
+    );
+  }
+
+  return asBlob(blob).text();
+}
+
+export async function generateQRCodeBuffer(
+  options: QRGenerateOptions,
+  type: 'png' | 'jpeg' | 'svg' = 'png'
+): Promise<Uint8Array> {
+  const qrCode = createQRCode(
+    options,
+    type === 'svg' ? 'svg' : 'canvas'
+  );
+
+  const blob = await qrCode.getRawData(type);
+
+  if (!blob) {
+    throw new Error(
+      'Unable to generate QR code file.'
+    );
+  }
+
+  return new Uint8Array(
+    await asBlob(blob).arrayBuffer()
   );
 }
 
@@ -849,17 +578,14 @@ export function validateQRContent(
   content: QRContent
 ): string[] {
   const errors: string[] = [];
+  const data = content as Record<string, any>;
 
   switch (type) {
     case 'url': {
-      const value = clean(
-        (content as { url: string }).url
-      );
+      const value = clean(data.url);
 
       if (!value) {
-        errors.push(
-          'Website URL is required.'
-        );
+        errors.push('Website URL is required.');
       } else {
         try {
           new URL(value);
@@ -874,31 +600,18 @@ export function validateQRContent(
     }
 
     case 'text':
-      if (
-        !clean(
-          (content as { text: string }).text
-        )
-      ) {
-        errors.push(
-          'Text content is required.'
-        );
+      if (!clean(data.text)) {
+        errors.push('Text content is required.');
       }
-
       break;
 
     case 'email': {
-      const email = clean(
-        (content as { email: string }).email
-      );
+      const email = clean(data.email);
 
       if (!email) {
-        errors.push(
-          'Email address is required.'
-        );
+        errors.push('Email address is required.');
       } else if (
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
-          email
-        )
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
       ) {
         errors.push(
           'Please enter a valid email address.'
@@ -910,258 +623,112 @@ export function validateQRContent(
 
     case 'phone':
     case 'sms':
-    case 'whatsapp': {
-      const phone = clean(
-        (
-          content as {
-            phone: string;
-          }
-        ).phone
-      );
-
-      if (!phone) {
-        errors.push(
-          'Phone number is required.'
-        );
+    case 'whatsapp':
+      if (!clean(data.phone)) {
+        errors.push('Phone number is required.');
       }
-
       break;
-    }
 
     case 'wifi':
-      if (
-        !clean(
-          (
-            content as {
-              ssid: string;
-            }
-          ).ssid
-        )
-      ) {
+      if (!clean(data.ssid)) {
         errors.push(
           'Wi-Fi network name is required.'
         );
       }
-
       break;
 
     case 'vcard':
       if (
-        !clean(
-          (
-            content as {
-              firstName: string;
-            }
-          ).firstName
-        )
+        !clean(data.firstName) &&
+        !clean(data.lastName)
       ) {
         errors.push(
-          'First name is required.'
+          'Please enter a first or last name.'
         );
       }
-
       break;
 
-    case 'location': {
-      const location =
-        content as {
-          latitude: string;
-          longitude: string;
-        };
-
-      if (!clean(location.latitude)) {
-        errors.push(
-          'Latitude is required.'
-        );
+    case 'location':
+      if (!clean(data.latitude ?? data.lat)) {
+        errors.push('Latitude is required.');
       }
 
-      if (!clean(location.longitude)) {
-        errors.push(
-          'Longitude is required.'
-        );
+      if (!clean(data.longitude ?? data.lng)) {
+        errors.push('Longitude is required.');
       }
-
       break;
-    }
 
     case 'social':
-      if (
-        !clean(
-          (
-            content as {
-              url: string;
-            }
-          ).url
-        )
-      ) {
+      if (!clean(data.url)) {
         errors.push(
           'Social profile URL is required.'
         );
       }
-
       break;
 
     case 'app':
       if (
-        !clean(
-          (
-            content as {
-              iosUrl?: string;
-              androidUrl?: string;
-              fallbackUrl?: string;
-            }
-          ).iosUrl
-        ) &&
-        !clean(
-          (
-            content as {
-              iosUrl?: string;
-              androidUrl?: string;
-              fallbackUrl?: string;
-            }
-          ).androidUrl
-        ) &&
-        !clean(
-          (
-            content as {
-              iosUrl?: string;
-              androidUrl?: string;
-              fallbackUrl?: string;
-            }
-          ).fallbackUrl
-        )
+        !clean(data.iosUrl) &&
+        !clean(data.androidUrl) &&
+        !clean(data.fallbackUrl)
       ) {
         errors.push(
           'At least one app destination is required.'
         );
       }
-
       break;
 
-    case 'multi-link': {
-      const multi =
-        content as {
-          title: string;
-          links: Array<{
-            url: string;
-          }>;
-        };
-
-      if (!clean(multi.title)) {
-        errors.push(
-          'Page title is required.'
-        );
+    case 'multi-link':
+      if (!clean(data.title)) {
+        errors.push('Page title is required.');
       }
 
       if (
-        !multi.links ||
-        multi.links.length === 0
-      ) {
-        errors.push(
-          'Add at least one link.'
-        );
-      }
-
-      break;
-    }
-
-    case 'dynamic':
-      if (
-        !clean(
-          (
-            content as {
-              destination: string;
-            }
-          ).destination
+        !data.links?.some(
+          (link: any) => clean(link.url)
         )
       ) {
+        errors.push('Add at least one valid link.');
+      }
+
+      break;
+
+    case 'dynamic':
+      if (!clean(data.destination)) {
         errors.push(
           'Destination URL is required.'
         );
       }
-
       break;
 
     case 'event':
-      if (
-        !clean(
-          (
-            content as {
-              title: string;
-            }
-          ).title
-        )
-      ) {
-        errors.push(
-          'Event title is required.'
-        );
+      if (!clean(data.title)) {
+        errors.push('Event title is required.');
       }
 
-      if (
-        !clean(
-          (
-            content as {
-              startDate: string;
-            }
-          ).startDate
-        )
-      ) {
+      if (!clean(data.startDate)) {
         errors.push(
           'Event start date is required.'
         );
       }
-
       break;
 
     case 'coupon':
-      if (
-        !clean(
-          (
-            content as {
-              title: string;
-            }
-          ).title
-        )
-      ) {
-        errors.push(
-          'Coupon title is required.'
-        );
+      if (!clean(data.title)) {
+        errors.push('Coupon title is required.');
       }
-
       break;
 
     case 'upi':
-      if (
-        !clean(
-          (
-            content as {
-              upiId: string;
-            }
-          ).upiId
-        )
-      ) {
-        errors.push(
-          'UPI ID is required.'
-        );
+      if (!clean(data.upiId)) {
+        errors.push('UPI ID is required.');
       }
-
       break;
 
     case 'business':
-      if (
-        !clean(
-          (
-            content as {
-              name: string;
-            }
-          ).name
-        )
-      ) {
-        errors.push(
-          'Business name is required.'
-        );
+      if (!clean(data.name)) {
+        errors.push('Business name is required.');
       }
-
       break;
 
     default:
@@ -1174,9 +741,6 @@ export function validateQRContent(
 export function getQRText(
   type: QRType,
   content: QRContent
-) {
-  return contentToString(
-    type,
-    content
-  );
+): string {
+  return contentToString(type, content);
 }

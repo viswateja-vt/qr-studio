@@ -1,3 +1,4 @@
+
 import {
   Check,
   Download,
@@ -27,6 +28,8 @@ interface QRDownloadModalProps {
   content: QRContent;
   design: QRDesign;
   filename?: string;
+  qrId?: string;
+  isDynamic?: boolean;
 }
 
 type DownloadFormat = 'png' | 'jpg' | 'svg';
@@ -38,6 +41,8 @@ export function QRDownloadModal({
   content,
   design,
   filename = 'qr-code',
+  qrId,
+  isDynamic = false,
 }: QRDownloadModalProps) {
   const [format, setFormat] =
     useState<DownloadFormat>('png');
@@ -57,10 +62,24 @@ export function QRDownloadModal({
     setCompleted(false);
 
     try {
+      let downloadType = type;
+      let downloadContent = content;
+
+      // Dynamic QR must encode the Vercel tracking URL.
+      if (isDynamic && qrId) {
+        const trackingUrl =
+          `https://project-one-ochre-15.vercel.app/r/${qrId}`;
+
+        downloadType = 'url' as QRType;
+        downloadContent = {
+          url: trackingUrl,
+        } as QRContent;
+      }
+
       if (format === 'svg') {
         const svg = await generateQRCodeSVG({
-          type,
-          content,
+          type: downloadType,
+          content: downloadContent,
           design,
         });
 
@@ -78,17 +97,14 @@ export function QRDownloadModal({
       } else {
         const dataUrl =
           await generateQRCodeDataURL({
-            type,
-            content,
+            type: downloadType,
+            content: downloadContent,
             design,
           });
 
         if (format === 'png') {
-          const response =
-            await fetch(dataUrl);
-
-          const blob =
-            await response.blob();
+          const response = await fetch(dataUrl);
+          const blob = await response.blob();
 
           downloadBlob(
             blob,
@@ -98,11 +114,8 @@ export function QRDownloadModal({
           const jpgDataUrl =
             await convertToJpeg(dataUrl);
 
-          const response =
-            await fetch(jpgDataUrl);
-
-          const blob =
-            await response.blob();
+          const response = await fetch(jpgDataUrl);
+          const blob = await response.blob();
 
           downloadBlob(
             blob,
@@ -302,11 +315,8 @@ function downloadBlob(
   blob: Blob,
   filename: string,
 ) {
-  const url =
-    URL.createObjectURL(blob);
-
-  const link =
-    document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
 
   link.href = url;
   link.download = filename;
@@ -318,47 +328,33 @@ function downloadBlob(
   URL.revokeObjectURL(url);
 }
 
-async function convertToJpeg(
-  dataUrl: string,
-) {
+async function convertToJpeg(dataUrl: string) {
   const image = new Image();
   image.decoding = 'async';
 
-  await new Promise<void>(
-    (resolve, reject) => {
-      image.onload = () => resolve();
+  await new Promise<void>((resolve, reject) => {
+    image.onload = () => resolve();
 
-      image.onerror = () =>
-        reject(
-          new Error(
-            'Unable to prepare JPG export.',
-          ),
-        );
+    image.onerror = () =>
+      reject(
+        new Error('Unable to prepare JPG export.'),
+      );
 
-      image.src = dataUrl;
-    },
-  );
+    image.src = dataUrl;
+  });
 
-  const canvas =
-    document.createElement('canvas');
+  const canvas = document.createElement('canvas');
 
-  canvas.width =
-    image.naturalWidth;
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
 
-  canvas.height =
-    image.naturalHeight;
-
-  const context =
-    canvas.getContext('2d');
+  const context = canvas.getContext('2d');
 
   if (!context) {
-    throw new Error(
-      'Canvas is not supported.',
-    );
+    throw new Error('Canvas is not supported.');
   }
 
   context.fillStyle = '#ffffff';
-
   context.fillRect(
     0,
     0,
@@ -366,14 +362,7 @@ async function convertToJpeg(
     canvas.height,
   );
 
-  context.drawImage(
-    image,
-    0,
-    0,
-  );
+  context.drawImage(image, 0, 0);
 
-  return canvas.toDataURL(
-    'image/jpeg',
-    0.95,
-  );
+  return canvas.toDataURL('image/jpeg', 0.95);
 }

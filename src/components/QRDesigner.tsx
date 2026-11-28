@@ -1,702 +1,419 @@
-import {
-  Check,
-  Image as ImageIcon,
-  Palette,
-  RotateCcw,
-  Sparkles,
-} from 'lucide-react';
+
+import React from 'react';
 import type { QRDesign } from '../lib/qrTypes';
 import { DEFAULT_QR_DESIGN } from '../lib/qrTypes';
 
 interface QRDesignerProps {
-  design: QRDesign;
-  onChange: (design: QRDesign) => void;
+  design?: QRDesign;
+  value?: QRDesign;
+  onChange?: (design: QRDesign) => void;
+  onDesignChange?: (design: QRDesign) => void;
+  disabled?: boolean;
 }
 
-const PATTERNS = [
-  { value: 'square', label: 'Square' },
-  { value: 'dots', label: 'Dots' },
-  { value: 'rounded', label: 'Rounded' },
+const patterns: QRDesign['pattern'][] = [
+  'square',
+  'dots',
+  'rounded',
+  'classy',
+  'classy-rounded',
+  'extra-rounded',
 ];
 
-const EYES = [
-  { value: 'square', label: 'Square' },
-  { value: 'rounded', label: 'Rounded' },
-  { value: 'dot', label: 'Dot' },
+const eyeStyles: QRDesign['eyeStyle'][] = [
+  'square',
+  'rounded',
+  'dot',
 ];
 
-const ERROR_LEVELS = [
-  {
-    value: 'L',
-    label: 'Low',
-    description: '7%',
-  },
-  {
-    value: 'M',
-    label: 'Medium',
-    description: '15%',
-  },
-  {
-    value: 'Q',
-    label: 'High',
-    description: '25%',
-  },
-  {
-    value: 'H',
-    label: 'Maximum',
-    description: '30%',
-  },
+const corrections: QRDesign['errorCorrection'][] = [
+  'L',
+  'M',
+  'Q',
+  'H',
 ];
 
 export function QRDesigner({
   design,
+  value,
   onChange,
+  onDesignChange,
+  disabled = false,
 }: QRDesignerProps) {
-  function update(
-    updates: Partial<QRDesign>
+  const current = design ?? value ?? DEFAULT_QR_DESIGN;
+  const update = onChange ?? onDesignChange;
+
+  function change<K extends keyof QRDesign>(
+    key: K,
+    nextValue: QRDesign[K]
   ) {
-    onChange({
-      ...design,
-      ...updates,
+    update?.({
+      ...DEFAULT_QR_DESIGN,
+      ...current,
+      [key]: nextValue,
     });
   }
 
-  function resetDesign() {
-    onChange({
-      ...DEFAULT_QR_DESIGN,
-    });
+  function handleLogo(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      event.target.value = '';
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      window.alert('Logo image must be smaller than 2 MB.');
+      event.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      const result = String(reader.result ?? '');
+
+      if (result) {
+        update?.({
+          ...DEFAULT_QR_DESIGN,
+          ...current,
+          logo: result,
+          logoUrl: result,
+        });
+      }
+    };
+
+    reader.readAsDataURL(file);
+    event.target.value = '';
   }
+
+  const inputClass =
+    'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white';
+
+  const labelClass =
+    'mb-2 block text-xs font-semibold text-slate-700 dark:text-slate-300';
 
   return (
     <div className="space-y-6">
-      {/* Colors */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <SectionHeader
-          icon={<Palette size={18} />}
-          title="Colors"
-          description="Choose the QR foreground and background."
-        />
-
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <ColorField
-            label="Foreground"
-            value={design.foregroundColor}
-            onChange={(foregroundColor) =>
-              update({
-                foregroundColor,
-              })
-            }
-          />
-
-          <ColorField
-            label="Background"
-            value={design.backgroundColor}
-            onChange={(backgroundColor) =>
-              update({
-                backgroundColor,
-              })
-            }
-          />
-        </div>
-
-        <div className="mt-5">
-          <label className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Gradient
-          </label>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <ToggleCard
-              active={!design.gradient}
-              label="Solid color"
-              preview={
-                <div
-                  className="h-8 w-full rounded-lg"
-                  style={{
-                    backgroundColor:
-                      design.foregroundColor,
-                  }}
-                />
-              }
-              onClick={() =>
-                update({
-                  gradient: false,
-                })
-              }
-            />
-
-            <ToggleCard
-              active={Boolean(
-                design.gradient
-              )}
-              label="Gradient"
-              preview={
-                <div
-                  className="h-8 w-full rounded-lg"
-                  style={{
-                    background: `linear-gradient(90deg, ${design.foregroundColor}, ${design.gradientColor || design.foregroundColor})`,
-                  }}
-                />
-              }
-              onClick={() =>
-                update({
-                  gradient: true,
-                })
-              }
-            />
-          </div>
-        </div>
-
-        {design.gradient && (
-          <div className="mt-4">
-            <ColorField
-              label="Gradient color"
-              value={
-                design.gradientColor ||
-                design.foregroundColor
-              }
-              onChange={(gradientColor) =>
-                update({
-                  gradientColor,
-                })
-              }
-            />
-          </div>
-        )}
-      </section>
-
-      {/* Pattern */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <SectionHeader
-          icon={<Sparkles size={18} />}
-          title="Style"
-          description="Customize the QR modules and finder eyes."
-        />
-
-        <div className="mt-5">
-          <label className="mb-3 block text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Pattern
-          </label>
-
-          <div className="grid grid-cols-3 gap-3">
-            {PATTERNS.map((pattern) => (
-              <StyleChoice
-                key={pattern.value}
-                label={pattern.label}
-                active={
-                  design.pattern ===
-                  pattern.value
-                }
-                onClick={() =>
-                  update({
-                    pattern:
-                      pattern.value,
-                  })
-                }
-              >
-                <PatternPreview
-                  type={pattern.value}
-                  color={
-                    design.foregroundColor
-                  }
-                />
-              </StyleChoice>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-6">
-          <label className="mb-3 block text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Eye style
-          </label>
-
-          <div className="grid grid-cols-3 gap-3">
-            {EYES.map((eye) => (
-              <StyleChoice
-                key={eye.value}
-                label={eye.label}
-                active={
-                  design.eyeStyle ===
-                  eye.value
-                }
-                onClick={() =>
-                  update({
-                    eyeStyle:
-                      eye.value,
-                  })
-                }
-              >
-                <EyePreview
-                  type={eye.value}
-                  color={
-                    design.foregroundColor
-                  }
-                />
-              </StyleChoice>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Logo */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <SectionHeader
-          icon={<ImageIcon size={18} />}
-          title="Logo"
-          description="Add a brand mark to the center of your QR."
-        />
-
-        <div className="mt-5">
-          <label className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Logo URL
-          </label>
-
-          <input
-            type="url"
-            value={design.logo || ''}
-            onChange={(event) =>
-              update({
-                logo:
-                  event.target.value ||
-                  undefined,
-              })
-            }
-            placeholder="https://example.com/logo.png"
-            className={inputClassName}
-          />
-
-          <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
-            Use a publicly accessible PNG, JPG, SVG, or WebP image.
-          </p>
-
-          {design.logo && (
-            <div className="mt-4 flex items-center gap-4 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-              <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-slate-100 p-2 dark:bg-slate-800">
-                <img
-                  src={design.logo}
-                  alt="QR logo preview"
-                  className="max-h-full max-w-full object-contain"
-                  onError={(event) => {
-                    event.currentTarget.style.display =
-                      'none';
-                  }}
-                />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-slate-900 dark:text-white">
-                  Logo enabled
-                </p>
-                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                  {design.logo}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  update({
-                    logo: undefined,
-                  })
-                }
-                className="rounded-lg px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
-              >
-                Remove
-              </button>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Size & quality */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <SectionHeader
-          icon={<Sparkles size={18} />}
-          title="Quality"
-          description="Control output size, quiet zone, and error recovery."
-        />
-
-        <div className="mt-5 space-y-6">
-          <RangeField
-            label="Size"
-            value={design.size}
-            min={128}
-            max={2048}
-            step={64}
-            display={`${design.size}px`}
-            onChange={(size) =>
-              update({
-                size,
-              })
-            }
-          />
-
-          <RangeField
-            label="Quiet zone"
-            value={design.margin}
-            min={0}
-            max={16}
-            step={1}
-            display={`${design.margin} modules`}
-            onChange={(margin) =>
-              update({
-                margin,
-              })
-            }
-          />
-
-          <div>
-            <label className="mb-3 block text-sm font-semibold text-slate-800 dark:text-slate-200">
-              Error correction
-            </label>
-
-            <div className="grid grid-cols-4 gap-2">
-              {ERROR_LEVELS.map(
-                (level) => (
-                  <button
-                    key={level.value}
-                    type="button"
-                    onClick={() =>
-                      update({
-                        errorCorrection:
-                          level.value as QRDesign['errorCorrection'],
-                      })
-                    }
-                    className={[
-                      'rounded-xl border px-2 py-3 text-center transition',
-                      design.errorCorrection ===
-                      level.value
-                        ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-950/50 dark:text-indigo-300'
-                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-400 dark:hover:border-slate-600',
-                    ].join(' ')}
-                  >
-                    <span className="block text-sm font-bold">
-                      {level.value}
-                    </span>
-                    <span className="mt-0.5 block text-[10px]">
-                      {level.description}
-                    </span>
-                  </button>
-                )
-              )}
-            </div>
-
-            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              Higher correction improves readability when the QR
-              contains a logo or may be partially damaged.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Reset */}
-      <button
-        type="button"
-        onClick={resetDesign}
-        className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800"
-      >
-        <RotateCcw size={16} />
-        Reset design
-      </button>
-    </div>
-  );
-}
-
-function SectionHeader({
-  icon,
-  title,
-  description,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="flex items-start gap-3">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300">
-        {icon}
-      </div>
-
-      <div>
-        <h3 className="text-sm font-bold text-slate-950 dark:text-white">
-          {title}
+      <section className="space-y-4">
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          Colors
         </h3>
 
-        <p className="mt-0.5 text-xs leading-5 text-slate-500 dark:text-slate-400">
-          {description}
-        </p>
-      </div>
-    </div>
-  );
-}
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className={labelClass}>Foreground</label>
+            <div className="flex items-center gap-2 rounded-xl border border-slate-200 p-2 dark:border-slate-700">
+              <input
+                type="color"
+                value={current.foregroundColor}
+                disabled={disabled}
+                onChange={(e) =>
+                  change('foregroundColor', e.target.value)
+                }
+                className="h-8 w-9 cursor-pointer rounded"
+              />
+              <span className="text-xs text-slate-500">
+                {current.foregroundColor}
+              </span>
+            </div>
+          </div>
 
-function ColorField({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="block">
-      <span className="mb-2 block text-sm font-semibold text-slate-800 dark:text-slate-200">
-        {label}
-      </span>
+          <div>
+            <label className={labelClass}>Background</label>
+            <div className="flex items-center gap-2 rounded-xl border border-slate-200 p-2 dark:border-slate-700">
+              <input
+                type="color"
+                value={current.backgroundColor}
+                disabled={disabled || current.transparentBackground}
+                onChange={(e) =>
+                  change('backgroundColor', e.target.value)
+                }
+                className="h-8 w-9 cursor-pointer rounded"
+              />
+              <span className="text-xs text-slate-500">
+                {current.backgroundColor}
+              </span>
+            </div>
+          </div>
+        </div>
 
-      <div className="flex gap-2">
-        <input
-          type="color"
-          value={normalizeColor(value)}
-          onChange={(event) =>
-            onChange(event.target.value)
-          }
-          className="h-11 w-14 cursor-pointer rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-950"
-          aria-label={label}
-        />
+        <label className="flex items-center gap-3 text-sm text-slate-700 dark:text-slate-300">
+          <input
+            type="checkbox"
+            checked={Boolean(current.transparentBackground)}
+            disabled={disabled}
+            onChange={(e) =>
+              change('transparentBackground', e.target.checked)
+            }
+            className="h-4 w-4 accent-indigo-600"
+          />
+          Transparent background
+        </label>
+      </section>
 
-        <input
-          type="text"
-          value={value}
-          onChange={(event) =>
-            onChange(event.target.value)
-          }
-          className={`${inputClassName} font-mono uppercase`}
-          placeholder="#111827"
-        />
-      </div>
-    </label>
-  );
-}
+      <section className="space-y-3">
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          QR Pattern
+        </h3>
 
-function RangeField({
-  label,
-  value,
-  min,
-  max,
-  step,
-  display,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  display: string;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <div>
-      <div className="mb-3 flex items-center justify-between">
-        <label className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-          {label}
+        <div className="grid grid-cols-3 gap-2">
+          {patterns.map((pattern) => (
+            <button
+              key={pattern}
+              type="button"
+              disabled={disabled}
+              onClick={() => change('pattern', pattern)}
+              className={`rounded-xl border px-3 py-3 text-xs font-semibold capitalize transition ${
+                current.pattern === pattern
+                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300'
+                  : 'border-slate-200 text-slate-600 hover:border-slate-400 dark:border-slate-700 dark:text-slate-300'
+              }`}
+            >
+              {pattern.replace(/-/g, ' ')}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          Eye Style
+        </h3>
+
+        <div className="grid grid-cols-3 gap-2">
+          {eyeStyles.map((style) => (
+            <button
+              key={style}
+              type="button"
+              disabled={disabled}
+              onClick={() => change('eyeStyle', style)}
+              className={`rounded-xl border px-3 py-3 text-xs font-semibold capitalize transition ${
+                current.eyeStyle === style
+                  ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300'
+                  : 'border-slate-200 text-slate-600 hover:border-slate-400 dark:border-slate-700 dark:text-slate-300'
+              }`}
+            >
+              {style}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            Gradient
+          </h3>
+
+          <input
+            type="checkbox"
+            checked={Boolean(
+              current.gradientEnabled ?? current.gradient
+            )}
+            disabled={disabled}
+            onChange={(e) => {
+              const enabled = e.target.checked;
+
+              update?.({
+                ...DEFAULT_QR_DESIGN,
+                ...current,
+                gradient: enabled,
+                gradientEnabled: enabled,
+              });
+            }}
+            className="h-4 w-4 accent-indigo-600"
+          />
+        </div>
+
+        {(current.gradientEnabled ?? current.gradient) && (
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className={labelClass}>Start color</label>
+              <input
+                type="color"
+                value={current.gradientStart ?? current.foregroundColor}
+                disabled={disabled}
+                onChange={(e) =>
+                  change('gradientStart', e.target.value)
+                }
+                className="h-10 w-full cursor-pointer rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className={labelClass}>End color</label>
+              <input
+                type="color"
+                value={
+                  current.gradientEnd ??
+                  current.gradientColor ??
+                  '#4f46e5'
+                }
+                disabled={disabled}
+                onChange={(e) => {
+                  update?.({
+                    ...DEFAULT_QR_DESIGN,
+                    ...current,
+                    gradientEnd: e.target.value,
+                    gradientColor: e.target.value,
+                  });
+                }}
+                className="h-10 w-full cursor-pointer rounded-lg"
+              />
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          Logo
+        </h3>
+
+        <label className="block cursor-pointer rounded-xl border border-dashed border-slate-300 p-4 text-center transition hover:border-indigo-500 dark:border-slate-700">
+          <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+            Upload logo
+          </span>
+          <span className="mt-1 block text-xs text-slate-400">
+            PNG, JPG or SVG · Maximum 2 MB
+          </span>
+          <input
+            type="file"
+            accept="image/*"
+            disabled={disabled}
+            onChange={handleLogo}
+            className="hidden"
+          />
         </label>
 
-        <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-          {display}
-        </span>
-      </div>
-
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event) =>
-          onChange(
-            Number(event.target.value)
-          )
-        }
-        className="h-2 w-full cursor-pointer appearance-none rounded-full bg-slate-200 accent-indigo-600 dark:bg-slate-700"
-      />
-
-      <div className="mt-1 flex justify-between text-[10px] text-slate-400">
-        <span>{min}</span>
-        <span>{max}</span>
-      </div>
-    </div>
-  );
-}
-
-function StyleChoice({
-  label,
-  active,
-  onClick,
-  children,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={[
-        'relative rounded-xl border p-2.5 text-left transition',
-        active
-          ? 'border-indigo-500 bg-indigo-50 dark:border-indigo-400 dark:bg-indigo-950/50'
-          : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700 dark:bg-slate-950 dark:hover:border-slate-600',
-      ].join(' ')}
-    >
-      {active && (
-        <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-white">
-          <Check size={12} />
-        </span>
-      )}
-
-      <div className="flex h-16 items-center justify-center rounded-lg bg-slate-50 dark:bg-slate-900">
-        {children}
-      </div>
-
-      <span className="mt-2 block text-center text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-        {label}
-      </span>
-    </button>
-  );
-}
-
-function ToggleCard({
-  label,
-  active,
-  preview,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  preview: React.ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={[
-        'rounded-xl border p-3 text-left transition',
-        active
-          ? 'border-indigo-500 bg-indigo-50 dark:border-indigo-400 dark:bg-indigo-950/40'
-          : 'border-slate-200 dark:border-slate-700',
-      ].join(' ')}
-    >
-      {preview}
-
-      <div className="mt-2 flex items-center gap-2">
-        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-          {label}
-        </span>
-
-        {active && (
-          <Check
-            size={14}
-            className="text-indigo-600 dark:text-indigo-400"
-          />
+        {(current.logoUrl || current.logo) && (
+          <div className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+            <img
+              src={current.logoUrl ?? current.logo}
+              alt="QR logo"
+              className="h-12 w-12 rounded-lg object-contain"
+            />
+            <span className="min-w-0 flex-1 truncate text-xs text-slate-500">
+              Logo added
+            </span>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                update?.({
+                  ...DEFAULT_QR_DESIGN,
+                  ...current,
+                  logo: undefined,
+                  logoUrl: undefined,
+                });
+              }}
+              className="text-xs font-semibold text-rose-600"
+            >
+              Remove
+            </button>
+          </div>
         )}
-      </div>
-    </button>
-  );
-}
 
-function PatternPreview({
-  type,
-  color,
-}: {
-  type: string;
-  color: string;
-}) {
-  const dots = Array.from(
-    { length: 25 },
-    (_, index) => index
-  );
-
-  return (
-    <div className="grid h-12 w-12 grid-cols-5 gap-[2px]">
-      {dots.map((index) => {
-        const active =
-          type === 'dots'
-            ? index % 2 === 0 ||
-              index % 5 === 0
-            : type === 'rounded'
-              ? index % 3 !== 1
-              : index % 4 !== 1;
-
-        return (
-          <span
-            key={index}
-            className={[
-              'block',
-              type === 'dots'
-                ? 'rounded-full'
-                : type === 'rounded'
-                  ? 'rounded-[3px]'
-                  : 'rounded-none',
-            ].join(' ')}
-            style={{
-              backgroundColor:
-                active
-                  ? color
-                  : 'transparent',
-            }}
+        <div>
+          <label className={labelClass}>Logo size (%)</label>
+          <input
+            type="range"
+            min="10"
+            max="40"
+            value={current.logoSize ?? 22}
+            disabled={disabled}
+            onChange={(e) =>
+              change('logoSize', Number(e.target.value))
+            }
+            className="w-full accent-indigo-600"
           />
-        );
-      })}
+          <p className="text-right text-xs text-slate-400">
+            {current.logoSize ?? 22}%
+          </p>
+        </div>
+      </section>
+
+      <section className="space-y-4">
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+          QR Settings
+        </h3>
+
+        <div>
+          <label className={labelClass}>QR Size</label>
+          <select
+            value={current.size}
+            disabled={disabled}
+            onChange={(e) =>
+              change('size', Number(e.target.value))
+            }
+            className={inputClass}
+          >
+            <option value={256}>256 × 256</option>
+            <option value={384}>384 × 384</option>
+            <option value={512}>512 × 512</option>
+            <option value={768}>768 × 768</option>
+            <option value={1024}>1024 × 1024</option>
+          </select>
+        </div>
+
+        <div>
+          <label className={labelClass}>Error Correction</label>
+          <select
+            value={current.errorCorrection}
+            disabled={disabled}
+            onChange={(e) =>
+              change(
+                'errorCorrection',
+                e.target.value as QRDesign['errorCorrection']
+              )
+            }
+            className={inputClass}
+          >
+            {corrections.map((level) => (
+              <option key={level} value={level}>
+                {level} - {
+                  {
+                    L: 'Low',
+                    M: 'Medium',
+                    Q: 'Quartile',
+                    H: 'High',
+                  }[level]
+                }
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className={labelClass}>Quiet Zone / Margin</label>
+          <input
+            type="range"
+            min="0"
+            max="20"
+            value={current.quietZone ?? current.margin}
+            disabled={disabled}
+            onChange={(e) => {
+              const margin = Number(e.target.value);
+
+              update?.({
+                ...DEFAULT_QR_DESIGN,
+                ...current,
+                margin,
+                quietZone: margin,
+              });
+            }}
+            className="w-full accent-indigo-600"
+          />
+          <p className="text-right text-xs text-slate-400">
+            {current.quietZone ?? current.margin}
+          </p>
+        </div>
+      </section>
     </div>
   );
 }
 
-function EyePreview({
-  type,
-  color,
-}: {
-  type: string;
-  color: string;
-}) {
-  return (
-    <div
-      className={[
-        'relative h-11 w-11 border-[5px]',
-        type === 'rounded'
-          ? 'rounded-xl'
-          : type === 'dot'
-            ? 'rounded-full'
-            : 'rounded-none',
-      ].join(' ')}
-      style={{
-        borderColor: color,
-      }}
-    >
-      <div
-        className={[
-          'absolute inset-2',
-          type === 'rounded'
-            ? 'rounded-md'
-            : type === 'dot'
-              ? 'rounded-full'
-              : 'rounded-none',
-        ].join(' ')}
-        style={{
-          backgroundColor: color,
-        }}
-      />
-    </div>
-  );
-}
-
-function normalizeColor(
-  value: string
-) {
-  if (
-    /^#[0-9a-f]{6}$/i.test(
-      value
-    )
-  ) {
-    return value;
-  }
-
-  return '#111827';
-}
-
-const inputClassName =
-  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-950 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:placeholder:text-slate-600 dark:focus:border-indigo-400 dark:focus:ring-indigo-400/10';
+export default QRDesigner;

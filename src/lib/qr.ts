@@ -1,197 +1,172 @@
+
 import QRCode from 'qrcode';
 
-export interface QROptions {
-  foreground: string;
-  background: string;
-  errorCorrection: 'L' | 'M' | 'Q' | 'H';
-  size: number;
-  logoUrl?: string | null;
+import {
+  generateQRCodeDataURL,
+  getQRText,
+} from './qrEngine';
+
+import type {
+  QRContent,
+  QRType,
+  QRDesign,
+} from './qrTypes';
+
+type LegacyQRType =
+  | QRType
+  | 'multi_link'
+  | 'business_card'
+  | 'maps'
+  | 'pdf'
+  | 'image'
+  | 'video';
+
+interface LegacyDesign extends Partial<QRDesign> {
+  foreground?: string;
+  background?: string;
 }
 
-/**
- * Generate a QR code as a PNG data URL.
- */
-export async function generateQRDataURL(
-  text: string,
-  opts: QROptions
-): Promise<string> {
-  if (!text || !text.trim()) {
-    throw new Error('QR payload is empty');
-  }
+function normalizeType(type: string): QRType {
+  const aliases: Record<string, QRType> = {
+    multi_link: 'multi-link',
+    business_card: 'business',
+    maps: 'location',
+  };
 
-  return QRCode.toDataURL(text, {
-    errorCorrectionLevel: opts.errorCorrection,
-    margin: 2,
-    width: opts.size,
-    color: {
-      dark: opts.foreground,
-      light: opts.background,
-    },
-  });
+  return aliases[type] ?? (type as QRType);
 }
 
-/**
- * Generate a QR code as an SVG string.
- */
-export async function generateQRSVGString(
-  text: string,
-  opts: QROptions
-): Promise<string> {
-  if (!text || !text.trim()) {
-    throw new Error('QR payload is empty');
-  }
-
-  return QRCode.toString(text, {
-    type: 'svg',
-    errorCorrectionLevel: opts.errorCorrection,
-    margin: 2,
-    width: opts.size,
-    color: {
-      dark: opts.foreground,
-      light: opts.background,
-    },
-  });
-}
-
-/**
- * Build the actual data that will be stored inside the QR code.
- */
 export function buildQRPayload(
-  type: string,
-  destination: string | null,
-  data: Record<string, unknown> | null
+  type: LegacyQRType,
+  destination = '',
+  data: Record<string, any> = {}
 ): string {
-  switch (type) {
-    case 'url': {
-      return destination?.trim() ?? '';
-    }
+  const normalizedType = normalizeType(type);
 
-    case 'whatsapp': {
-      const phone = String(data?.phone ?? '').trim();
-      const message = String(data?.message ?? '');
+  switch (normalizedType) {
+    case 'url':
+      return String(data.url ?? destination);
 
-      if (!phone) {
-        return '';
-      }
+    case 'text':
+      return String(data.text ?? destination);
 
-      return `https://wa.me/${phone}${
-        message
-          ? `?text=${encodeURIComponent(message)}`
-          : ''
-      }`;
-    }
+    case 'email':
+      return String(data.email ?? destination);
 
-    case 'phone': {
-      const phone = destination?.trim() ?? '';
+    case 'phone':
+    case 'sms':
+    case 'whatsapp':
+      return String(data.phone ?? destination);
 
-      if (!phone) {
-        return '';
-      }
+    case 'location':
+      return [
+        data.latitude ?? data.lat ?? '',
+        data.longitude ?? data.lng ?? '',
+      ].join(',');
 
-      return `tel:${phone}`;
-    }
+    case 'upi':
+      return String(
+        data.upiId ?? data.upi_id ?? destination
+      );
 
-    case 'email': {
-      const email = destination?.trim() ?? '';
+    case 'dynamic':
+      return String(data.destination ?? destination);
 
-      if (!email) {
-        return '';
-      }
+    case 'multi-link':
+      return String(
+        data.links?.find((link: any) => link.url)?.url ??
+          destination
+      );
 
-      const subject = String(data?.subject ?? '');
-      const body = String(data?.body ?? '');
+    case 'business':
+      return [
+        data.name,
+        data.phone,
+        data.email,
+        data.website,
+        data.address,
+      ]
+        .filter(Boolean)
+        .join('\n');
 
-      return `mailto:${email}?subject=${encodeURIComponent(
-        subject
-      )}&body=${encodeURIComponent(body)}`;
-    }
-
-    case 'sms': {
-      const phone = destination?.trim() ?? '';
-
-      if (!phone) {
-        return '';
-      }
-
-      const message = String(data?.message ?? '');
-
-      return `SMSTO:${phone}:${message}`;
-    }
-
-    case 'maps': {
-      const lat = String(data?.lat ?? '').trim();
-      const lng = String(data?.lng ?? '').trim();
-
-      if (lat && lng) {
-        return `https://www.google.com/maps?q=${lat},${lng}`;
-      }
-
-      return destination?.trim() ?? '';
-    }
-
-    case 'upi': {
-      const payee = String(data?.payee ?? '').trim();
-
-      if (!payee) {
-        return '';
-      }
-
-      const name = String(data?.name ?? '');
-      const amount = String(data?.amount ?? '').trim();
-
-      return `upi://pay?pa=${payee}&pn=${encodeURIComponent(name)}${
-        amount ? `&am=${amount}` : ''
-      }`;
-    }
-
-    case 'pdf':
-    case 'image':
-    case 'video': {
-      return destination?.trim() ?? '';
-    }
-
-    case 'text': {
-      return destination?.trim() ?? '';
-    }
-
-    case 'multi_link': {
-      return destination?.trim() ?? '';
-    }
-
-    case 'business_card': {
-      return destination?.trim() ?? '';
-    }
-
-    default: {
-      return destination?.trim() ?? '';
-    }
+    default:
+      return destination || JSON.stringify(data);
   }
 }
 
-/**
- * Download a generated QR code.
- */
-export function downloadFile(
-  dataUrl: string,
-  filename: string
-): void {
-  if (!dataUrl) {
-    return;
+export async function generateQRDataURL(
+  valueOrOptions:
+    | string
+    | {
+        type: QRType;
+        content: QRContent;
+        design?: LegacyDesign;
+      },
+  design?: LegacyDesign
+): Promise<string> {
+  if (typeof valueOrOptions === 'string') {
+    const foreground =
+      design?.foregroundColor ??
+      design?.foreground ??
+      '#111827';
+
+    const background =
+      design?.backgroundColor ??
+      design?.background ??
+      '#ffffff';
+
+    return QRCode.toDataURL(valueOrOptions, {
+      width: design?.size ?? 512,
+      margin: design?.quietZone ?? design?.margin ?? 4,
+      errorCorrectionLevel:
+        design?.errorCorrection ?? 'M',
+      color: {
+        dark: foreground,
+        light: design?.transparentBackground
+          ? '#00000000'
+          : background,
+      },
+    });
   }
 
-  const a = document.createElement('a');
-
-  a.href = dataUrl;
-  a.download = filename;
-
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  return generateQRCodeDataURL({
+    type: valueOrOptions.type,
+    content: valueOrOptions.content,
+    design: valueOrOptions.design,
+  });
 }
 
-/**
- * Convert SVG text into a data URL.
- */
-export function svgToDataURL(svg: string): string {
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+export async function downloadFile(
+  data: string | Blob | Uint8Array,
+  filename: string,
+  mimeType = 'application/octet-stream'
+): Promise<void> {
+  let blob: Blob;
+
+  if (data instanceof Blob) {
+    blob = data;
+  } else if (data instanceof Uint8Array) {
+    const buffer = new ArrayBuffer(data.byteLength);
+    new Uint8Array(buffer).set(data);
+    blob = new Blob([buffer], { type: mimeType });
+  } else if (data.startsWith('data:')) {
+    const response = await fetch(data);
+    blob = await response.blob();
+  } else {
+    blob = new Blob([data], { type: mimeType });
+  }
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+
+  link.href = url;
+  link.download = filename;
+
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  URL.revokeObjectURL(url);
 }
+
+export { getQRText };

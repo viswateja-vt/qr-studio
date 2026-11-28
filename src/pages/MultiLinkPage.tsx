@@ -1,3 +1,4 @@
+
 import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
@@ -123,7 +124,7 @@ export default function MultiLinkPage({ onNavigate }: { onNavigate: (page: PageK
                   {qrLinks.map((link) => (
                     <div key={link.id} className="flex items-center gap-3 p-3 rounded-xl bg-slate-50">
                       <div className="w-7 h-7 rounded-lg bg-white flex items-center justify-center text-xs font-bold text-blue-600 border border-slate-200">
-                        {link.position + 1}
+                        {(link.position ?? 0) + 1}
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-slate-900">{link.label}</p>

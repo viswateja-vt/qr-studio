@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -5,7 +6,6 @@ import {
   Clock3,
   ExternalLink,
   Eye,
-  FolderOpen,
   Plus,
   QrCode,
   ScanLine,
@@ -16,53 +16,249 @@ import { Link } from 'react-router-dom';
 
 import { DashboardLayout } from '../components/DashboardLayout';
 import { EmptyState } from '../components/EmptyState';
+import { supabase } from '../lib/supabase';
 
-interface RecentQR {
-  id: string;
-  name: string;
-  type: string;
-  scans: number;
-  status: 'Active' | 'Paused';
-  updated: string;
+interface ScanRecord {
+  qr_id: string;
+  scanned_at: string;
+  user_agent: string | null;
 }
 
-const recentQRs: RecentQR[] = [
-  {
-    id: 'demo-summer',
-    name: 'Summer Campaign',
-    type: 'Dynamic URL',
-    scans: 12840,
-    status: 'Active',
-    updated: 'Today',
-  },
-  {
-    id: 'demo-menu',
-    name: 'Restaurant Menu',
-    type: 'URL',
-    scans: 8421,
-    status: 'Active',
-    updated: 'Yesterday',
-  },
-  {
-    id: 'demo-event',
-    name: 'Product Launch',
-    type: 'Event',
-    scans: 5248,
-    status: 'Active',
-    updated: '2 days ago',
-  },
-  {
-    id: 'demo-contact',
-    name: 'Business Card',
-    type: 'vCard',
-    scans: 1268,
-    status: 'Paused',
-    updated: '5 days ago',
-  },
-];
-
 export function DashboardPage() {
-  const hasDemoData = true;
+  const [totalQRs, setTotalQRs] = useState(0);
+  const [totalScans, setTotalScans] = useState(0);
+  const [uniqueDevices, setUniqueDevices] = useState(0);
+  const [dailyScans, setDailyScans] = useState<number[]>([]);
+  const [peakTime, setPeakTime] = useState('No scan data yet');
+  const [topDestination, setTopDestination] = useState('No scan data yet');
+  const [mostScannedName, setMostScannedName] = useState('No scans yet');
+  const [mostScannedCount, setMostScannedCount] = useState(0);
+  const [growth, setGrowth] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadDashboard() {
+      setLoading(true);
+      setError('');
+
+      try {
+        const { data: authData, error: authError } =
+          await supabase.auth.getUser();
+
+        if (authError) throw authError;
+
+        const user = authData.user;
+
+        if (!user) {
+          throw new Error('Please sign in to view your dashboard.');
+        }
+
+        const qrRows: {
+          id: string;
+          name: string;
+          type: string;
+          is_active: boolean;
+          created_at: string;
+          destination: string | null;
+        }[] = [];
+
+        const pageSize = 1000;
+        let qrOffset = 0;
+
+        while (true) {
+          const { data, error: qrError } = await supabase
+            .from('qr_codes')
+            .select('id, name, type, is_active, created_at, destination')
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: false })
+            .range(qrOffset, qrOffset + pageSize - 1);
+
+          if (qrError) throw qrError;
+
+          const page = data || [];
+          qrRows.push(...page);
+
+          if (page.length < pageSize) break;
+          qrOffset += pageSize;
+        }
+
+        const qrIds = qrRows.map((qr) => qr.id);
+
+        const scanRows: ScanRecord[] = [];
+        let scanOffset = 0;
+
+        if (qrIds.length > 0) {
+          while (true) {
+            const { data, error: scanError } = await supabase
+              .from('qr_scans')
+              .select('qr_id, scanned_at, user_agent')
+              .in('qr_id', qrIds)
+              .order('scanned_at', { ascending: false })
+              .range(scanOffset, scanOffset + pageSize - 1);
+
+            if (scanError) throw scanError;
+
+            const page = (data || []) as ScanRecord[];
+            scanRows.push(...page);
+
+            if (page.length < pageSize) break;
+            scanOffset += pageSize;
+          }
+        }
+
+        const scanCounts = new Map<string, number>();
+
+        scanRows.forEach((scan) => {
+          scanCounts.set(
+            scan.qr_id,
+            (scanCounts.get(scan.qr_id) || 0) + 1
+          );
+        });
+
+        const devices = new Set(
+          scanRows
+            .map((scan) => scan.user_agent)
+            .filter((agent): agent is string => Boolean(agent))
+        );
+
+        const now = new Date();
+        const daily: number[] = [];
+
+        for (let index = 17; index >= 0; index--) {
+          const day = new Date(now);
+          day.setHours(0, 0, 0, 0);
+          day.setDate(day.getDate() - index);
+
+          const nextDay = new Date(day);
+          nextDay.setDate(nextDay.getDate() + 1);
+
+          const count = scanRows.filter((scan) => {
+            const date = new Date(scan.scanned_at);
+            return date >= day && date < nextDay;
+          }).length;
+
+          daily.push(count);
+        }
+
+        const hourCounts = new Array(24).fill(0);
+
+        scanRows.forEach((scan) => {
+          const hour = new Date(scan.scanned_at).getHours();
+          hourCounts[hour]++;
+        });
+
+        const peakHourCount = Math.max(...hourCounts);
+        const peakHour = hourCounts.indexOf(peakHourCount);
+
+        const formatHour = (hour: number) => {
+          const start = `${hour % 12 || 12}:00 ${hour < 12 ? 'AM' : 'PM'}`;
+          const endHour = (hour + 1) % 24;
+          const end = `${endHour % 12 || 12}:00 ${endHour < 12 ? 'AM' : 'PM'}`;
+          return `${start} – ${end}`;
+        };
+
+        const qrById = new Map(qrRows.map((qr) => [qr.id, qr]));
+
+        let mostScannedQRId = '';
+        let highestScanCount = 0;
+
+        scanCounts.forEach((count, qrId) => {
+          if (count > highestScanCount) {
+            highestScanCount = count;
+            mostScannedQRId = qrId;
+          }
+        });
+
+        const mostScannedQR = qrById.get(mostScannedQRId);
+
+        const currentStart = new Date(now);
+        currentStart.setDate(currentStart.getDate() - 30);
+
+        const previousStart = new Date(now);
+        previousStart.setDate(previousStart.getDate() - 60);
+
+        const currentPeriod = scanRows.filter(
+          (scan) => new Date(scan.scanned_at) >= currentStart
+        ).length;
+
+        const previousPeriod = scanRows.filter((scan) => {
+          const date = new Date(scan.scanned_at);
+          return date >= previousStart && date < currentStart;
+        }).length;
+
+        let growthValue: string | null = null;
+
+        if (previousPeriod > 0) {
+          const percentage =
+            ((currentPeriod - previousPeriod) / previousPeriod) * 100;
+          growthValue = `${percentage >= 0 ? '+' : ''}${percentage.toFixed(1)}%`;
+        } else if (currentPeriod === 0) {
+          growthValue = '0%';
+        }
+
+        if (!cancelled) {
+          setTotalQRs(qrRows.length);
+          setTotalScans(scanRows.length);
+          setUniqueDevices(devices.size);
+          setDailyScans(daily);
+          setPeakTime(
+            peakHourCount > 0 ? formatHour(peakHour) : 'No scan data yet'
+          );
+          setTopDestination(
+            mostScannedQR?.destination || 'No scan data yet'
+          );
+          setMostScannedName(
+            mostScannedQR?.name || 'No scans yet'
+          );
+          setMostScannedCount(highestScanCount);
+          setGrowth(growthValue);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load dashboard data.'
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    loadDashboard();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const hasData = totalQRs > 0;
+  const maxDailyScan = Math.max(...dailyScans, 1);
+
+  const topDestinationDisplay = (() => {
+    if (!topDestination || topDestination === 'No scan data yet') {
+      return topDestination;
+    }
+
+    try {
+      return new URL(topDestination).hostname;
+    } catch {
+      return topDestination;
+    }
+  })();
+
+  const dateLabels = dailyScans.map((_, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() - (17 - index));
+    return date.toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+    });
+  });
 
   return (
     <DashboardLayout>
@@ -92,7 +288,13 @@ export function DashboardPage() {
           </Link>
         </section>
 
-        {!hasDemoData ? (
+        {error && (
+          <div className="rounded-xl bg-red-50 p-4 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300">
+            {error}
+          </div>
+        )}
+
+        {!loading && !error && !hasData ? (
           <EmptyState
             title="Create your first QR code"
             description="Build a beautiful QR code for a website, Wi-Fi network, contact card, event, payment, social profile and more."
@@ -107,29 +309,35 @@ export function DashboardPage() {
               <StatCard
                 icon={QrCode}
                 label="Total QR codes"
-                value="24"
-                change="+6 this month"
+                value={loading ? '...' : totalQRs.toLocaleString()}
+                change="All time"
               />
 
               <StatCard
                 icon={ScanLine}
                 label="Total scans"
-                value="27.8K"
-                change="+18.4% this month"
+                value={loading ? '...' : totalScans.toLocaleString()}
+                change="All time"
               />
 
               <StatCard
                 icon={Users}
-                label="Unique scanners"
-                value="19.2K"
-                change="+12.7% this month"
+                label="Unique devices"
+                value={loading ? '...' : uniqueDevices.toLocaleString()}
+                change="Recorded devices"
               />
 
               <StatCard
                 icon={TrendingUp}
-                label="Avg. scan rate"
-                value="68.4%"
-                change="+4.2% this month"
+                label="Avg. scans per QR"
+                value={
+                  loading
+                    ? '...'
+                    : totalQRs > 0
+                      ? (totalScans / totalQRs).toFixed(1)
+                      : '0'
+                }
+                change="All time"
               />
             </section>
 
@@ -143,12 +351,12 @@ export function DashboardPage() {
                       </h2>
 
                       <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                        Live
+                        Last 18 days
                       </span>
                     </div>
 
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      QR scans across your active codes
+                      Actual QR scans across your codes
                     </p>
                   </div>
 
@@ -162,10 +370,7 @@ export function DashboardPage() {
                 </div>
 
                 <div className="mt-8 flex h-64 items-end gap-2">
-                  {[
-                    28, 38, 31, 46, 42, 54, 48, 61, 58, 72, 65, 78, 74,
-                    86, 79, 92, 88, 100,
-                  ].map((height, index) => (
+                  {dailyScans.map((count, index) => (
                     <div
                       key={index}
                       className="group relative flex h-full flex-1 items-end"
@@ -173,23 +378,26 @@ export function DashboardPage() {
                       <div
                         className="w-full rounded-t-lg bg-indigo-500/80 transition group-hover:bg-indigo-600"
                         style={{
-                          height: `${height}%`,
+                          height:
+                            count === 0
+                              ? '0%'
+                              : `${Math.max((count / maxDailyScan) * 100, 3)}%`,
                         }}
                       />
 
                       <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-slate-950 px-2 py-1 text-[10px] font-semibold text-white shadow-xl group-hover:block">
-                        {Math.round(height * 12.4)} scans
+                        {count.toLocaleString()} scans
                       </div>
                     </div>
                   ))}
                 </div>
 
                 <div className="mt-4 flex justify-between text-[10px] font-medium text-slate-400">
-                  <span>Sep 12</span>
-                  <span>Sep 16</span>
-                  <span>Sep 20</span>
-                  <span>Sep 24</span>
-                  <span>Sep 29</span>
+                  <span>{dateLabels[0] || ''}</span>
+                  <span>{dateLabels[4] || ''}</span>
+                  <span>{dateLabels[8] || ''}</span>
+                  <span>{dateLabels[13] || ''}</span>
+                  <span>{dateLabels[17] || ''}</span>
                 </div>
               </div>
 
@@ -201,7 +409,7 @@ export function DashboardPage() {
                     </h2>
 
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      Last 30 days
+                      Calculated from recorded scans
                     </p>
                   </div>
 
@@ -215,29 +423,33 @@ export function DashboardPage() {
                   <InsightRow
                     icon={Eye}
                     label="Most scanned"
-                    value="Summer Campaign"
-                    detail="12,840 scans"
+                    value={mostScannedName}
+                    detail={
+                      mostScannedCount > 0
+                        ? `${mostScannedCount.toLocaleString()} scans`
+                        : 'No recorded scans'
+                    }
                   />
 
                   <InsightRow
                     icon={Clock3}
                     label="Peak time"
-                    value="12:00 – 14:00"
-                    detail="32% of scans"
+                    value={peakTime}
+                    detail="Based on recorded scan times"
                   />
 
                   <InsightRow
                     icon={ExternalLink}
                     label="Top destination"
-                    value="qrstudio.app"
-                    detail="67% engagement"
+                    value={topDestinationDisplay}
+                    detail="Destination of your most scanned QR code"
                   />
 
                   <InsightRow
                     icon={BarChart3}
                     label="Growth"
-                    value="+18.4%"
-                    detail="vs. previous period"
+                    value={growth ?? 'Not enough data'}
+                    detail="Compared with previous 30 days"
                   />
                 </div>
 
@@ -248,82 +460,6 @@ export function DashboardPage() {
                   Explore full analytics
                   <ArrowRight size={14} />
                 </Link>
-              </div>
-            </section>
-
-            <section className="rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex flex-col justify-between gap-3 border-b border-slate-200 px-5 py-5 sm:flex-row sm:items-center dark:border-slate-800 sm:px-6">
-                <div>
-                  <h2 className="text-base font-bold text-slate-950 dark:text-white">
-                    Recent QR codes
-                  </h2>
-
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Your latest created and updated QR codes
-                  </p>
-                </div>
-
-                <Link
-                  to="/my-qr-codes"
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
-                >
-                  View all
-                  <ArrowRight size={14} />
-                </Link>
-              </div>
-
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {recentQRs.map((qr) => (
-                  <Link
-                    key={qr.id}
-                    to={`/qr/${qr.id}`}
-                    className="flex flex-col gap-4 px-5 py-4 transition hover:bg-slate-50 sm:flex-row sm:items-center sm:px-6 dark:hover:bg-slate-950"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                        <QrCode size={19} />
-                      </div>
-
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
-                          {qr.name}
-                        </p>
-
-                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                          {qr.type} · Updated {qr.updated}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-6 sm:justify-end">
-                      <div className="text-left sm:text-right">
-                        <p className="text-sm font-bold text-slate-900 dark:text-white">
-                          {qr.scans.toLocaleString()}
-                        </p>
-
-                        <p className="mt-1 text-[10px] uppercase tracking-wider text-slate-400">
-                          scans
-                        </p>
-                      </div>
-
-                      <span
-                        className={[
-                          'rounded-full px-2.5 py-1 text-[10px] font-bold',
-                          qr.status === 'Active'
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-                            : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
-                        ].join(' ')}
-                      >
-                        {qr.status}
-                      </span>
-
-                      <ArrowRight
-                        size={16}
-                        className="text-slate-400"
-                      />
-                    </div>
-                  </Link>
-                ))}
               </div>
             </section>
 

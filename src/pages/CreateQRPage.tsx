@@ -1,3 +1,4 @@
+
 import {
   ArrowLeft,
   Check,
@@ -7,17 +8,20 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMemo, useState } from 'react';
+
 import { ContentForm } from '../components/ContentForm';
 import { DashboardLayout } from '../components/DashboardLayout';
 import { QRDesigner } from '../components/QRDesigner';
 import { QRDisplay } from '../components/QRDisplay';
+
+import { supabase } from '../lib/supabase';
+
 import {
   DEFAULT_QR_DESIGN,
   getDefaultContent,
   QR_TYPE_DEFINITIONS,
   type QRContent,
   type QRDesign,
-  type QRRecord,
   type QRType,
 } from '../lib/qrTypes';
 
@@ -52,13 +56,18 @@ export function CreateQRPage() {
 
   const [step, setStep] = useState(1);
   const [qrType, setQrType] = useState<QRType>(initialType);
+
   const [content, setContent] = useState<QRContent>(
     getDefaultContent(initialType),
   );
+
   const [design, setDesign] =
     useState<QRDesign>(DEFAULT_QR_DESIGN);
+
   const [name, setName] = useState('');
   const [isSaved, setIsSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const [qrId] = useState<string>(() => createQRId());
 
@@ -70,10 +79,18 @@ export function CreateQRPage() {
     [qrType],
   );
 
+  // Website URL QR codes also use dynamic tracking.
+  const isDynamic =
+    qrType === 'url' ||
+    qrType === 'dynamic' ||
+    qrType === 'multi-link' ||
+    qrType === 'app';
+
   function handleTypeChange(type: QRType) {
     setQrType(type);
     setContent(getDefaultContent(type));
     setIsSaved(false);
+    setSaveError('');
   }
 
   function handleNext() {
@@ -84,63 +101,138 @@ export function CreateQRPage() {
     setStep((current) => Math.max(current - 1, 1));
   }
 
-  function handleSave() {
-    if (isSaved) {
+  async function handleSave() {
+    if (isSaved || saving) {
       return;
     }
 
-    const now = new Date().toISOString();
-
-    const record: QRRecord = {
-      id: qrId,
-      name:
-        name.trim() ||
-        typeDefinition?.label ||
-        'Untitled QR code',
-      type: qrType,
-      content,
-      userId: 'local-user',
-      status: 'active',
-      scans: 0,
-      favorite: false,
-      isFavorite: false,
-      tags: [],
-      design,
-      createdAt: now,
-      updatedAt: now,
-      isDynamic:
-        qrType === 'dynamic' ||
-        qrType === 'multi-link' ||
-        qrType === 'app',
-      isPaused: false,
-      isArchived: false,
-    };
+    setSaving(true);
+    setSaveError('');
 
     try {
-      const existing = JSON.parse(
-        localStorage.getItem('qr-studio-codes') || '[]',
-      ) as QRRecord[];
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
 
-      const withoutCurrent = existing.filter(
-        (item) => item.id !== qrId,
-      );
+      if (authError) {
+        throw authError;
+      }
 
-      localStorage.setItem(
-        'qr-studio-codes',
-        JSON.stringify([
-          record,
-          ...withoutCurrent,
-        ]),
+      if (!user) {
+        throw new Error('Please sign in again.');
+      }
+
+      const contentData = content as unknown as Record<
+        string,
+        unknown
+      >;
+
+      const destinationKeys = [
+        'url',
+        'destination',
+        'fallbackUrl',
+        'fallback_url',
+        'website',
+        'webUrl',
+        'androidUrl',
+        'iosUrl',
+        'link',
+      ];
+
+      let destination: string | null = null;
+
+      for (const key of destinationKeys) {
+        const value = contentData[key];
+
+        if (
+          typeof value === 'string' &&
+          value.trim() !== ''
+        ) {
+          destination = value.trim();
+          break;
+        }
+      }
+
+      const designData = design as unknown as Record<
+        string,
+        unknown
+      >;
+
+      const foregroundColor =
+        typeof designData.foregroundColor === 'string'
+          ? designData.foregroundColor
+          : '#000000';
+
+      const backgroundColor =
+        typeof designData.backgroundColor === 'string'
+          ? designData.backgroundColor
+          : '#FFFFFF';
+
+      const errorCorrection =
+        typeof designData.errorCorrection === 'string'
+          ? designData.errorCorrection
+          : 'H';
+
+      const qrSize =
+        typeof designData.size === 'number'
+          ? designData.size
+          : 300;
+
+      const logoUrl =
+        typeof designData.logoUrl === 'string'
+          ? designData.logoUrl
+          : typeof designData.logo === 'string'
+            ? designData.logo
+            : null;
+
+      const { data: savedQR, error: saveError } =
+        await supabase
+          .from('qr_codes')
+          .insert({
+            id: qrId,
+            user_id: user.id,
+            name:
+              name.trim() ||
+              typeDefinition?.label ||
+              'Untitled QR code',
+            type: qrType,
+            is_dynamic: isDynamic,
+            destination,
+            data: content,
+            foreground_color: foregroundColor,
+            background_color: backgroundColor,
+            error_correction: errorCorrection,
+            size: qrSize,
+            logo_url: logoUrl,
+            tags: [],
+            is_active: true,
+          })
+          .select('id')
+          .single();
+
+      if (saveError) {
+        throw saveError;
+      }
+
+      if (!savedQR) {
+        throw new Error('QR code was not saved.');
+      }
+
+      setIsSaved(true);
+
+      navigate(`/qr/${savedQR.id}`);
+    } catch (error) {
+      console.error('QR save failed:', error);
+
+      setSaveError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to save QR code. Please try again.',
       );
-    } catch {
-      // Keep the UI usable if localStorage is unavailable.
+    } finally {
+      setSaving(false);
     }
-
-    setIsSaved(true);
-
-    window.setTimeout(() => {
-      navigate(`/qr/${qrId}`);
-    }, 500);
   }
 
   return (
@@ -226,82 +318,81 @@ export function CreateQRPage() {
           <div className="space-y-6">
             {/* Step 1 */}
             {step === 1 && (
-              <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-7">
-                <div className="mb-6">
-                  <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-400">
-                    <QrCode size={22} />
+              <>
+                <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-7">
+                  <div className="mb-6">
+                    <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-400">
+                      <QrCode size={22} />
+                    </div>
+
+                    <h2 className="text-xl font-bold text-slate-950 dark:text-white">
+                      Choose your QR type
+                    </h2>
+
+                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                      Select what you want people to access when they scan.
+                    </p>
                   </div>
 
-                  <h2 className="text-xl font-bold text-slate-950 dark:text-white">
-                    Choose your QR type
-                  </h2>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {QR_TYPE_DEFINITIONS.map((item) => {
+                      const selected = item.type === qrType;
 
-                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                    Select what you want people to access when they scan.
-                  </p>
-                </div>
+                      return (
+                        <button
+                          key={item.type}
+                          type="button"
+                          onClick={() =>
+                            handleTypeChange(item.type)
+                          }
+                          className={[
+                            'group rounded-2xl border p-4 text-left transition',
+                            selected
+                              ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500/20 dark:border-indigo-400 dark:bg-indigo-950/30'
+                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700 dark:hover:bg-slate-800',
+                          ].join(' ')}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <h3 className="font-semibold text-slate-950 dark:text-white">
+                                {item.label}
+                              </h3>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {QR_TYPE_DEFINITIONS.map((item) => {
-                    const selected = item.type === qrType;
-
-                    return (
-                      <button
-                        key={item.type}
-                        type="button"
-                        onClick={() =>
-                          handleTypeChange(item.type)
-                        }
-                        className={[
-                          'group rounded-2xl border p-4 text-left transition',
-                          selected
-                            ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500/20 dark:border-indigo-400 dark:bg-indigo-950/30'
-                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700 dark:hover:bg-slate-800',
-                        ].join(' ')}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <h3 className="font-semibold text-slate-950 dark:text-white">
-                              {item.label}
-                            </h3>
-
-                            <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
-                              {item.description}
-                            </p>
-                          </div>
-
-                          {selected && (
-                            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">
-                              <Check size={14} />
+                              <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                                {item.description}
+                              </p>
                             </div>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
 
-            {/* Content */}
-            {step === 1 && (
-              <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-7">
-                <div className="mb-6">
-                  <h2 className="text-lg font-bold text-slate-950 dark:text-white">
-                    {typeDefinition?.label || 'QR content'}
-                  </h2>
+                            {selected && (
+                              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">
+                                <Check size={14} />
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
 
-                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                    Enter the information your QR code should contain.
-                  </p>
-                </div>
+                <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-7">
+                  <div className="mb-6">
+                    <h2 className="text-lg font-bold text-slate-950 dark:text-white">
+                      {typeDefinition?.label || 'QR content'}
+                    </h2>
 
-                <ContentForm
-                  type={qrType}
-                  content={content}
-                  onChange={setContent}
-                />
-              </section>
+                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                      Enter the information your QR code should contain.
+                    </p>
+                  </div>
+
+                  <ContentForm
+                    type={qrType}
+                    content={content}
+                    onChange={setContent}
+                  />
+                </section>
+              </>
             )}
 
             {/* Step 2 */}
@@ -393,12 +484,22 @@ export function CreateQRPage() {
               </section>
             )}
 
+            {/* Save error */}
+            {saveError && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300"
+              >
+                {saveError}
+              </div>
+            )}
+
             {/* Navigation */}
             <div className="flex items-center justify-between">
               <button
                 type="button"
                 onClick={handleBack}
-                disabled={step === 1}
+                disabled={step === 1 || saving}
                 className="rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 Back
@@ -417,10 +518,12 @@ export function CreateQRPage() {
                 <button
                   type="button"
                   onClick={handleSave}
-                  disabled={isSaved}
+                  disabled={isSaved || saving}
                   className="flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-70"
                 >
-                  {isSaved ? (
+                  {saving ? (
+                    <>Saving...</>
+                  ) : isSaved ? (
                     <>
                       <Check size={17} />
                       Saved
@@ -466,6 +569,7 @@ export function CreateQRPage() {
                   size={280}
                   showActions={false}
                   showSafetyWarning
+                  isDynamic={isDynamic}
                 />
               </div>
 

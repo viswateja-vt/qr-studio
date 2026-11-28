@@ -1,91 +1,89 @@
-import {
-  AlertTriangle,
-  Download,
-  ExternalLink,
-  Loader2,
-  Maximize2,
-  ShieldCheck,
-} from 'lucide-react';
+
 import { useEffect, useMemo, useState } from 'react';
-import type {
-  QRContent,
-  QRDesign,
-  QRType,
-} from '../lib/qrTypes';
-import {
-  generateQRCodeDataURL,
-  getQRText,
-} from '../lib/qrEngine';
+import type { QRContent, QRDesign, QRType } from '../lib/qrTypes';
+import { DEFAULT_QR_DESIGN } from '../lib/qrTypes';
+import { generateQRCodeDataURL, getQRText } from '../lib/qrEngine';
 
 interface QRDisplayProps {
-  qrId?: string;
   type: QRType;
   content: QRContent;
-  design: QRDesign;
+  design?: Partial<QRDesign>;
   size?: number;
   showActions?: boolean;
   showSafetyWarning?: boolean;
+  qrId?: string;
+  isDynamic?: boolean;
   className?: string;
-}
-
-function getTrackingUrl(qrId: string): string {
-  if (typeof window === 'undefined') {
-    return `/r/${encodeURIComponent(qrId)}`;
-  }
-
-  return `${window.location.origin}/r/${encodeURIComponent(qrId)}`;
+  onGenerated?: (dataUrl: string) => void;
 }
 
 export function QRDisplay({
-  qrId,
   type,
   content,
   design,
-  size = 280,
-  showActions = false,
-  showSafetyWarning = true,
+  size,
+  showActions = true,
+  showSafetyWarning = false,
+  qrId,
+  isDynamic = false,
   className = '',
+  onGenerated,
 }: QRDisplayProps) {
-  const [dataUrl, setDataUrl] = useState<string | null>(null);
+  const [dataUrl, setDataUrl] = useState('');
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [fullscreen, setFullscreen] = useState(false);
 
-  const qrText = useMemo(() => {
-    if (qrId) {
-      return getTrackingUrl(qrId);
+  const resolvedDesign: QRDesign = useMemo(
+    () => ({
+      ...DEFAULT_QR_DESIGN,
+      ...design,
+      ...(size ? { size } : {}),
+    }),
+    [design, size],
+  );
+
+  const qrToGenerate = useMemo(() => {
+    if (isDynamic && qrId) {
+      const trackingUrl = `https://project-one-ochre-15.vercel.app/r/${qrId}`;
+
+      return {
+        type: 'url' as QRType,
+        content: { url: trackingUrl } as QRContent,
+      };
     }
 
-    return getQRText(type, content);
-  }, [qrId, type, content]);
-
-  const safetyWarning = getSafetyWarning(type, content);
+    return { type, content };
+  }, [type, content, qrId, isDynamic]);
 
   useEffect(() => {
     let cancelled = false;
 
     async function generate() {
       setLoading(true);
-      setError(null);
+      setError('');
+      setDataUrl('');
 
       try {
         const result = await generateQRCodeDataURL({
-          type: 'text',
-          content: {
-            text: qrText,
-          },
-          design,
+          type: qrToGenerate.type,
+          content: qrToGenerate.content,
+          design: resolvedDesign,
         });
+
+        if (!result || !result.startsWith('data:image/')) {
+          throw new Error('QR image was not generated correctly.');
+        }
 
         if (!cancelled) {
           setDataUrl(result);
+          onGenerated?.(result);
         }
-      } catch (generationError) {
+      } catch (err) {
         if (!cancelled) {
-          setDataUrl(null);
+          setDataUrl('');
           setError(
-            generationError instanceof Error
-              ? generationError.message
+            err instanceof Error
+              ? err.message
               : 'Unable to generate QR code.',
           );
         }
@@ -101,225 +99,102 @@ export function QRDisplay({
     return () => {
       cancelled = true;
     };
-  }, [qrText, design]);
+  }, [qrToGenerate, resolvedDesign, onGenerated]);
 
-  function handleDownload() {
-    if (!dataUrl) {
-      return;
-    }
+  function downloadQR() {
+    if (!dataUrl) return;
 
     const link = document.createElement('a');
     link.href = dataUrl;
-    link.download = `qr-code-${Date.now()}.png`;
+    link.download = 'qr-code.png';
     document.body.appendChild(link);
     link.click();
     link.remove();
   }
 
-  function handleOpenTrackingLink() {
-    if (!qrId) {
-      return;
-    }
+  async function copyQRText() {
+    try {
+      const text = getQRText(qrToGenerate.type, qrToGenerate.content);
 
-    window.open(
-      getTrackingUrl(qrId),
-      '_blank',
-      'noopener,noreferrer',
-    );
+      if (!text) {
+        throw new Error('QR content is empty.');
+      }
+
+      await navigator.clipboard.writeText(text);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to copy QR content.',
+      );
+    }
   }
 
   return (
-    <>
+    <div
+      className={`flex flex-col items-center ${className}`}
+      data-qr-id={qrId}
+    >
       <div
-        className={[
-          'flex flex-col items-center',
-          className,
-        ].join(' ')}
+        className="flex items-center justify-center overflow-hidden rounded-xl"
+        style={{
+          width: size ?? resolvedDesign.size,
+          height: size ?? resolvedDesign.size,
+          backgroundColor: resolvedDesign.transparentBackground
+            ? 'transparent'
+            : resolvedDesign.backgroundColor,
+        }}
       >
-        <div className="relative">
-          <div
-            className="relative flex items-center justify-center overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-xl shadow-slate-950/5 dark:border-slate-700 dark:bg-white"
-            style={{
-              width: size + 40,
-              minHeight: size + 40,
-              maxWidth: '100%',
-            }}
-          >
-            {loading && (
-              <div
-                className="flex items-center justify-center"
-                style={{
-                  width: size,
-                  height: size,
-                }}
-              >
-                <Loader2
-                  size={32}
-                  className="animate-spin text-indigo-600"
-                />
-              </div>
-            )}
-
-            {!loading && error && (
-              <div
-                className="flex max-w-[240px] flex-col items-center justify-center text-center"
-                style={{
-                  width: size,
-                  height: size,
-                }}
-              >
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600">
-                  <AlertTriangle size={22} />
-                </div>
-
-                <p className="mt-4 text-sm font-semibold text-slate-900">
-                  QR generation failed
-                </p>
-
-                <p className="mt-1 text-xs leading-5 text-slate-500">
-                  {error}
-                </p>
-              </div>
-            )}
-
-            {!loading && !error && dataUrl && (
-              <img
-                src={dataUrl}
-                alt="Generated QR code"
-                width={size}
-                height={size}
-                className="block max-w-full object-contain"
-                draggable={false}
-              />
-            )}
+        {loading ? (
+          <div className="flex flex-col items-center gap-3 text-slate-400">
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-600" />
+            <span className="text-xs">Generating QR...</span>
           </div>
-
-          {dataUrl && (
-            <button
-              type="button"
-              onClick={() => setFullscreen(true)}
-              className="absolute bottom-3 right-3 flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white/95 text-slate-600 shadow-lg backdrop-blur transition hover:bg-white hover:text-slate-950 dark:border-slate-700"
-              aria-label="View QR code larger"
-            >
-              <Maximize2 size={16} />
-            </button>
-          )}
-        </div>
-
-        {showSafetyWarning && safetyWarning && (
-          <div className="mt-5 w-full max-w-md rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/60 dark:bg-amber-950/30">
-            <div className="flex items-start gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
-                <AlertTriangle size={16} />
-              </div>
-
-              <div>
-                <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
-                  Scan safety
-                </p>
-
-                <p className="mt-1 text-xs leading-5 text-amber-800 dark:text-amber-300">
-                  {safetyWarning}
-                </p>
-              </div>
-            </div>
+        ) : error ? (
+          <div className="px-5 text-center text-xs text-rose-600">
+            {error}
           </div>
-        )}
-
-        {showActions && (
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={handleDownload}
-              disabled={!dataUrl}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <Download size={15} />
-              Download
-            </button>
-
-            {qrId && (
-              <button
-                type="button"
-                onClick={handleOpenTrackingLink}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <ExternalLink size={15} />
-                Test scan
-              </button>
-            )}
-          </div>
-        )}
-
-        {qrId && (
-          <div className="mt-4 flex items-center gap-2 text-[11px] text-slate-400">
-            <ShieldCheck size={13} />
-            <span>Scan tracking enabled</span>
-          </div>
+        ) : dataUrl ? (
+          <img
+            src={dataUrl}
+            alt="Generated QR code"
+            className="h-full w-full object-contain"
+          />
+        ) : (
+          <span className="text-xs text-slate-400">
+            QR code unavailable
+          </span>
         )}
       </div>
 
-      {fullscreen && dataUrl && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-6 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="QR code preview"
-          onClick={() => setFullscreen(false)}
-        >
-          <div
-            className="relative rounded-3xl bg-white p-6 shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setFullscreen(false)}
-              className="absolute -right-3 -top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-700 shadow-lg"
-              aria-label="Close QR preview"
-            >
-              ×
-            </button>
+      {showSafetyWarning && (
+        <p className="mt-2 max-w-xs text-center text-xs text-amber-600">
+          Before sharing, scan and verify that this QR code opens the
+          intended destination.
+        </p>
+      )}
 
-            <img
-              src={dataUrl}
-              alt="Generated QR code enlarged"
-              width={Math.min(640, size * 2)}
-              height={Math.min(640, size * 2)}
-              className="max-h-[80vh] max-w-[80vw] object-contain"
-            />
-          </div>
+      {showActions && dataUrl && !loading && !error && (
+        <div className="mt-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={downloadQR}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+          >
+            Download PNG
+          </button>
+
+          <button
+            type="button"
+            onClick={copyQRText}
+            className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            Copy content
+          </button>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
-function getSafetyWarning(
-  type: QRType,
-  content: QRContent,
-): string | null {
-  if (type === 'url' && 'url' in content) {
-    const url = content.url.trim();
-
-    if (
-      url &&
-      !/^https?:\/\//i.test(url)
-    ) {
-      return 'This QR code contains a URL that does not use HTTPS. Verify the destination before sharing it.';
-    }
-
-    if (url) {
-      return 'Always verify the destination before sharing your QR code publicly.';
-    }
-  }
-
-  if (type === 'dynamic') {
-    return 'This QR code uses a tracked redirect. Its destination can be managed without replacing the printed QR code.';
-  }
-
-  if (type === 'payment' || type === 'upi') {
-    return 'Verify the payment recipient and amount before completing a transaction.';
-  }
-
-  return null;
-}
+export default QRDisplay;
