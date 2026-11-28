@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useParams } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
 
 function detectDevice(): string {
   const ua = navigator.userAgent.toLowerCase();
@@ -49,21 +48,30 @@ export function QRRedirectPage() {
 
     if (!requestRef.current || requestRef.current.id !== id) {
       const promise = (async (): Promise<string | null> => {
-        const { data, error: scanError } = await supabase.rpc(
-          'process_qr_scan',
-          {
-            p_qr_code_id: id,
-            p_device: detectDevice(),
-            p_browser: detectBrowser(),
-            p_user_agent: navigator.userAgent,
-          }
-        );
+        const response = await fetch('/api/scan', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            id,
+            device: detectDevice(),
+            browser: detectBrowser(),
+            user_agent: navigator.userAgent,
+          }),
+        });
 
-        if (scanError) {
-          throw scanError;
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            result.error || 'Unable to process this QR code.'
+          );
         }
 
-        return typeof data === 'string' ? data.trim() : null;
+        return typeof result.destination === 'string'
+          ? result.destination.trim()
+          : null;
       })();
 
       requestRef.current = {
